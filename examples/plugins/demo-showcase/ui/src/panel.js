@@ -103,7 +103,10 @@ async function startPanel() {
     summaryBox.hidden = true;
     try {
       const result = await multica.hooks.invoke("generate_summary", { note: root.querySelector("#note").value });
-      summaryBox.textContent = `${result.summary}\n\n— callback: ${result.callback} (attempt ${result.attempts}, ${result.latency_ms}ms)`;
+      // The hook's business payload lives under `output`; attempts and
+      // latency are the host's own top-level fields on the result.
+      const output = result.output ?? {};
+      summaryBox.textContent = `${output.summary}\n\n— callback: ${output.callback} (attempt ${result.attempts}, ${result.latency_ms}ms)`;
       summaryBox.hidden = false;
       status("Summary posted as a comment. Check the discussion below.");
       await refreshDiscussion();
