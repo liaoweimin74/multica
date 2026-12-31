@@ -123,7 +123,10 @@ notify key), and the walkthrough runs:
    token, and answers. Check the comment and the invocation log.
 3. **Post a comment** — the `comment.created` event fires `comment_watch`,
    which increments `discussion-{issueId}` in `storage:workspace`. The card's
-   counter line and the console's counters table both move.
+   counter line and the console's counters table both move. (The increment is
+   a read-modify-write, deliberately naive: comments landing at the same
+   moment can lose an increment. Fine for a demo tally — production hooks
+   that need exact counts should serialize per key.)
 4. **Acceptance Console** — the page lists and edits the checklist entity:
    add a check (POST), edit one in place (PATCH — only the fields you change
    travel; host-owned columns are never rewritten), delete one (DELETE).
@@ -146,19 +149,26 @@ notify key), and the walkthrough runs:
 ## Tested
 
 `server/internal/handler/plugin_demo_showcase_example_test.go` installs **this
-manifest**, not a copy, and drives two walks:
+manifest**, not a copy, and drives three walks:
 
 - `TestDemoShowcaseHookRoundTripSignsCallsAndRevokesCallbacks` — the
   `generate_summary` round trip: the request reaches the plugin signed, the
   non-secret config reaches it while the secret does not, the callback comment
   lands during the invocation attributed to the triggering member with
-  `via_plugin_id` set, and the token answers 401 the moment the invocation is
-  over.
+  `via_plugin_id` set, and the exact token the callback presented answers 401
+  the moment the invocation is over.
+- `TestDemoShowcaseCommentWatchCountsThroughTheEventDelivery` — the
+  `comment.created` event hook end to end: a real comment creation goes through
+  the event bus to the dispatcher, the first (failed) delivery answers 500
+  before touching the counter, the retried attempt counts through the callback
+  token (`storage:workspace` GET → +1 → PUT) with a fresh token per delivery,
+  and the counter lands at exactly `1` — no double counting.
 - `TestDemoShowcaseLifecyclePrunesOnUpgradeAndClearsOnUninstall` — full CRUD on
   the checklist entity through the Action API routes (including a PATCH that
-  must not touch unpatched fields), then upgrade with the secret field dropped
-  (its ciphertext row must be gone), disable (every door 403), and uninstall
-  (every table empty, entity table physically dropped).
+  must not touch unpatched fields), then an upgrade that renames the template
+  field and drops the secret field (the renamed-away config value and the
+  secret's ciphertext row must both be pruned), disable (every door 403), and
+  uninstall (every table empty, entity table physically dropped).
 
 `server/pkg/plugincontract` also parses and installs every shipped example on
 every commit, this manifest included.

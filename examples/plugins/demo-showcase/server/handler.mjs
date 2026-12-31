@@ -125,6 +125,10 @@ function postComment(body, content) {
 
 const server = createServer(tlsOptions(), async (req, res) => {
   if (req.method === "GET" && req.url === "/deliveries") {
+    // Local dev only, and deliberately unauthenticated: this endpoint exists
+    // so the operator can eyeball deliveries from the same machine the server
+    // runs on. It is not part of the hook contract — never expose it beyond
+    // loopback.
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ deliveries }));
     return;
@@ -222,7 +226,11 @@ const server = createServer(tlsOptions(), async (req, res) => {
       }
 
       // The counter is shared workspace state, so the increment goes through
-      // the callback token as a plugin actor — read, add one, write back.
+      // the callback token as a plugin actor — read, add one, write back. This
+      // read-modify-write is deliberately naive: deliveries for comments
+      // landing at the same moment can lose an increment. That is acceptable
+      // for a demo tally — this is a demo, not production mode — but a hook
+      // that needs exact counts should serialize per key instead.
       let outcome = "ok";
       if (issueId && body.callback_token) {
         const key = `discussion-${issueId}`;

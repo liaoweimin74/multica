@@ -9,11 +9,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
+	"github.com/multica-ai/multica/server/pkg/featureflag"
 	"github.com/multica-ai/multica/server/pkg/plugincontract"
 )
 
@@ -83,6 +89,13 @@ func installDemoShowcase(t *testing.T, hook *httptest.Server) (root, installatio
 	plugins.Host = plugincontract.HostCapabilities()
 	plugins.DevOrigins = []string{hook.URL}
 	plugins.HookClient = hook.Client()
+	// The event dispatcher reads the flag from the SERVICE, not the handler
+	// (withFeatureFlag only patches the handler), and the production router
+	// wires one flag service into both. Mirror that here, or event delivery
+	// silently no-ops while every handler-side check passes.
+	flagProvider := featureflag.NewStaticProvider()
+	flagProvider.Set(featureflags.PluginsV1, featureflag.Rule{Default: true})
+	plugins.FeatureFlags = featureflag.NewService(flagProvider)
 	box, err := secretbox.New(bytes.Repeat([]byte{9}, 32))
 	if err != nil {
 		t.Fatalf("secretbox.New: %v", err)
@@ -170,6 +183,7 @@ func TestDemoShowcaseHookRoundTripSignsCallsAndRevokesCallbacks(t *testing.T) {
 	var seenSignature, seenTimestamp, seenHook, seenTrigger string
 	var seenConfig map[string]any
 	var callbackStatus int
+	var callbackToken string
 
 	hook := quietServer(t, func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
@@ -179,10 +193,18 @@ func TestDemoShowcaseHookRoundTripSignsCallsAndRevokesCallbacks(t *testing.T) {
 			Config        map[string]any `json:"config"`
 			CallbackToken string         `json:"callback_token"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&payload)
+		// A body that does not decode is a failed delivery, not something to
+		// serve anyway. t.Errorf, not t.Fatalf: the server answers on its own
+		// goroutine, outside the test goroutine.
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("hook delivery body did not decode: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		seenSignature = r.Header.Get("X-Multica-Signature")
 		seenTimestamp = r.Header.Get("X-Multica-Timestamp")
 		seenHook, seenTrigger, seenConfig = payload.HookKey, payload.Trigger, payload.Config
+		callbackToken = payload.CallbackToken
 
 		// The callback happens INSIDE the invocation, where the token still
 		// works. A plugin's own server has no session; the token is the whole
@@ -248,15 +270,156 @@ func TestDemoShowcaseHookRoundTripSignsCallsAndRevokesCallbacks(t *testing.T) {
 		t.Fatalf("via_plugin_id = %s, want %s", uuidToString(comment.ViaPluginID), installationID)
 	}
 
-	// Revocation: the token died when the invocation returned. A leaked token
-	// buys a few minutes of nothing, not standing access.
+	// Revocation: the token died when the invocation returned. Reusing the
+	// exact token the callback presented — not a made-up string — is what
+	// makes this an assertion about revocation rather than about garbage
+	// input: the host answers 403 "expired or unknown" for ANY unrecognised
+	// token, so only the REAL token coming back dead proves the host actually
+	// revoked it. A leaked token buys a few minutes of nothing, not standing
+	// access.
+	if callbackToken == "" {
+		t.Fatal("the hook body carried no callback token to reuse for the revocation check")
+	}
 	recorder = httptest.NewRecorder()
-	testHandler.CreatePluginComment(recorder, callbackRequest("reused-token", http.MethodPost,
+	testHandler.CreatePluginComment(recorder, callbackRequest(callbackToken, http.MethodPost,
 		"/v1/issues/"+issueID+"/comments",
 		map[string]any{"content": "after the invocation"},
 		map[string]string{"issue_ref": issueID}))
-	if recorder.Code != http.StatusUnauthorized {
+	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("a callback token answered after its invocation: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// The comment.created event hook, end to end: a real comment creation goes
+// through the synchronous event bus to the event dispatcher, which delivers
+// the hook asynchronously with retries. The plugin's own server counts the
+// discussion through the callback token as a plugin actor (storage:workspace
+// GET → +1 → PUT), the failure switch runs BEFORE the counter write so a
+// retried delivery counts exactly once, and every delivery carries its own
+// fresh callback token. This is scenario d — the part the round-trip test
+// above cannot reach, because an event hook is never invoked by hand.
+func TestDemoShowcaseCommentWatchCountsThroughTheEventDelivery(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	const failFirst = 1
+	var mu sync.Mutex
+	var attempts []int
+	var tokens []string
+
+	hook := quietServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			HookKey       string `json:"hook_key"`
+			Attempt       int    `json:"attempt"`
+			IssueID       string `json:"issue_id"`
+			CallbackToken string `json:"callback_token"`
+		}
+		// Same rule as the round-trip server: a body that does not decode is
+		// a failed delivery (and t.Fatalf is invalid off the test goroutine).
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("comment_watch delivery body did not decode: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		attempts = append(attempts, payload.Attempt)
+		tokens = append(tokens, payload.CallbackToken)
+		mu.Unlock()
+
+		// Mirrors handler.mjs's DEMO_FAIL_FIRST semantics: fail BEFORE
+		// touching the counter, so the retry cannot double-count.
+		if payload.Attempt <= failFirst {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+
+		key := "discussion-" + payload.IssueID
+		readRecorder := httptest.NewRecorder()
+		testHandler.GetPluginStorage(readRecorder, callbackRequest(payload.CallbackToken, http.MethodGet,
+			"/v1/storage/workspace/"+key, nil, map[string]string{"scope": "workspace", "key": key}))
+		current := 0
+		if readRecorder.Code == http.StatusNotFound {
+			// First comment on the issue: the counter key does not exist yet.
+		} else if readRecorder.Code == http.StatusOK {
+			var stored struct {
+				Value string `json:"value"`
+			}
+			if err := json.Unmarshal(readRecorder.Body.Bytes(), &stored); err != nil {
+				t.Errorf("decode the stored counter: %v", err)
+			} else if n, convErr := strconv.Atoi(stored.Value); convErr == nil {
+				current = n
+			} else {
+				t.Errorf("stored counter %q is not a number", stored.Value)
+			}
+		} else {
+			t.Errorf("counter read: status=%d body=%s", readRecorder.Code, readRecorder.Body.String())
+		}
+
+		writeRecorder := httptest.NewRecorder()
+		testHandler.PutPluginStorage(writeRecorder, callbackRequest(payload.CallbackToken, http.MethodPut,
+			"/v1/storage/workspace/"+key,
+			map[string]any{"value": strconv.Itoa(current + 1)},
+			map[string]string{"scope": "workspace", "key": key}))
+		if writeRecorder.Code != http.StatusNoContent {
+			t.Errorf("counter write: status=%d body=%s", writeRecorder.Code, writeRecorder.Body.String())
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+
+	_, installationID, _ := installDemoShowcase(t, hook)
+
+	// The production router subscribes the event dispatcher to the bus; a
+	// test handler does not, so the test wires the same pair the server runs.
+	dispatcher := service.NewPluginEventDispatcher(testHandler.PluginService)
+	t.Cleanup(dispatcher.Close)
+	service.SubscribePluginEvents(testHandler.Bus, dispatcher)
+
+	issueID := createTestIssue(t, "Demo Showcase comment watch", "todo", "none")
+	recorder := httptest.NewRecorder()
+	testHandler.CreateComment(recorder, withURLParam(
+		newRequest("POST", "/api/issues/"+issueID+"/comments", map[string]any{"content": "first acceptance remark"}),
+		"id", issueID))
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("create the comment that feeds comment.created: status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+
+	// Delivery is asynchronous, with a 2s backoff before the retry. Wait for
+	// both attempts generously — a loaded runner may stall for a while, and
+	// a DB-backed correctness flow gets no short wall-clock deadline.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		mu.Lock()
+		seen := append([]int(nil), attempts...)
+		mu.Unlock()
+		if len(seen) >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("comment_watch delivered %d attempt(s) %v by the deadline, want 2", len(seen), seen)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(attempts, []int{1, 2}) {
+		t.Fatalf("comment_watch attempts = %v, want [1 2]", attempts)
+	}
+	if len(tokens) != 2 || tokens[0] == "" || tokens[1] == "" || tokens[0] == tokens[1] {
+		t.Fatalf("each delivery must carry its own fresh callback token, got %q", tokens)
+	}
+
+	// The failed first attempt must not have counted: the retry's single
+	// GET → +1 → PUT lands the counter at exactly 1. Counted on this
+	// fixture's own rows (installation-scoped), never on global totals.
+	var counted string
+	if err := testPool.QueryRow(context.Background(),
+		`SELECT value FROM plugin_storage WHERE installation_id = $1 AND scope_type = 'workspace' AND key = $2`,
+		installationID, "discussion-"+issueID).Scan(&counted); err != nil {
+		t.Fatalf("read the discussion counter: %v", err)
+	}
+	if counted != "1" {
+		t.Fatalf("discussion counter = %q after a failed attempt and a successful retry, want \"1\" — exactly one count, no double counting", counted)
 	}
 }
 
@@ -324,9 +487,12 @@ func TestDemoShowcaseLifecyclePrunesOnUpgradeAndClearsOnUninstall(t *testing.T) 
 		t.Fatalf("load the entity table name: %v", err)
 	}
 
-	// Upgrade: v0.2.0 drops the notify_key secret field. Its ciphertext goes
-	// with it — nothing can reach a secret whose field no longer exists.
+	// Upgrade: v0.2.0 renames the summary_template field to summary_text and
+	// drops the notify_key secret field. Both the renamed-away plain value and
+	// the dropped secret's ciphertext go — nothing can reach config whose
+	// field no longer exists.
 	upgraded := strings.Replace(manifest, `"version": "0.1.0"`, `"version": "0.2.0"`, 1)
+	upgraded = strings.Replace(upgraded, `"summary_template": {`, `"summary_text": {`, 1)
 	upgraded = strings.Replace(upgraded, `,
     "notify_key": {
       "type": "secret",
@@ -335,6 +501,9 @@ func TestDemoShowcaseLifecyclePrunesOnUpgradeAndClearsOnUninstall(t *testing.T) 
     }`, "", 1)
 	if !strings.Contains(upgraded, `"version": "0.2.0"`) || strings.Contains(upgraded, "notify_key") {
 		t.Fatal("the upgrade manifest was not rewritten; the prune assertions below would mean nothing")
+	}
+	if !strings.Contains(upgraded, `"summary_text": {`) || strings.Contains(upgraded, `"summary_template"`) {
+		t.Fatal("the upgrade manifest did not rename the template field; the config prune assertion below would mean nothing")
 	}
 	if err := os.WriteFile(filepath.Join(root, "demo-showcase", plugincontract.ManifestFilename), []byte(upgraded), 0o644); err != nil {
 		t.Fatalf("write the upgraded manifest: %v", err)
@@ -365,6 +534,18 @@ func TestDemoShowcaseLifecyclePrunesOnUpgradeAndClearsOnUninstall(t *testing.T) 
 	}
 	if secretRows != 0 {
 		t.Fatalf("upgrade left %d secret rows behind", secretRows)
+	}
+
+	// The renamed-away plain value obeys the same rule the dropped secret
+	// just proved: config whose field the manifest no longer declares is
+	// pruned, stored value and all.
+	var storedConfig string
+	if err := testPool.QueryRow(context.Background(),
+		`SELECT config::text FROM plugin_installation WHERE id = $1`, installationID).Scan(&storedConfig); err != nil {
+		t.Fatalf("load the upgraded installation config: %v", err)
+	}
+	if strings.Contains(storedConfig, "summary_template") || strings.Contains(storedConfig, "Acceptance summary for {issue}: {note}") {
+		t.Fatalf("upgrade kept config for a renamed-away field: %s", storedConfig)
 	}
 
 	// Disable: the installation answers 403 everywhere, while every row stays
