@@ -15,6 +15,12 @@ const (
 	// with a sidebar entry contributed by the host.
 	SurfacePage = "page"
 
+	// SurfaceProjectOverviewSection renders a plugin card on the project
+	// overview page, below the resources section. Like SurfacePage it is
+	// host-rendered: the launch flow, bridge, theme tokens, and ui.resize
+	// height negotiation are the surface runtime's, not the plugin's.
+	SurfaceProjectOverviewSection = "project_overview_section"
+
 	// ScopeDataRead and ScopeDataWrite gate /v1/data/{entity} on host-managed
 	// plugin entity tables. There is no raw SQL scope.
 	ScopeDataRead  = "data:read"

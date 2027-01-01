@@ -14,8 +14,10 @@
 // Sources:   ui/src/bridge.js   (shared client, mirrors @multica/plugin-sdk)
 //            ui/src/panel.js    (issue_panel surface)
 //            ui/src/page.js     (page surface)
+//            ui/src/overview.js (project_overview_section surface)
 // Outputs:   ui/dist/panel.js   (what the manifest ships)
 //            ui/dist/page.js
+//            ui/dist/overview.js
 
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -27,7 +29,7 @@ const dist = (name) => path.join(pluginDir, "ui", "dist", name);
 
 const bridge = await readFile(src("bridge.js"), "utf8");
 
-for (const name of ["panel", "page"]) {
+for (const name of ["panel", "page", "overview"]) {
   const surface = await readFile(src(`${name}.js`), "utf8");
   const bundle = [
     `// GENERATED FILE — do not edit. Source: ui/src/${name}.js (+ shared ui/src/bridge.js).`,
@@ -46,7 +48,7 @@ for (const name of ["panel", "page"]) {
 
 // Guard the contract at build time too: publish rejects module syntax, and
 // failing here names the offending source instead of the bundle.
-for (const name of ["panel", "page"]) {
+for (const name of ["panel", "page", "overview"]) {
   const bundle = await readFile(dist(`${name}.js`), "utf8");
   for (const [pattern, why] of [
     [/^\s*import\s[\s{(]/m, "top-level import"],

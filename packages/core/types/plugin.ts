@@ -21,7 +21,7 @@ export interface PluginConfigField {
   multiline?: boolean;
 }
 
-export type PluginSurfaceType = "issue_panel" | "sidebar_panel" | "modal" | "page";
+export type PluginSurfaceType = "issue_panel" | "sidebar_panel" | "modal" | "page" | "project_overview_section";
 
 export interface PluginSurface {
   key: string;

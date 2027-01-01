@@ -45,6 +45,13 @@
         "name": "Acceptance Console",
         "entry": "ui/dist/page.js",
         "platforms": ["web", "desktop"]
+      },
+      {
+        "key": "overview",
+        "type": "project_overview_section",
+        "name": "Acceptance Overview Card",
+        "entry": "ui/dist/overview.js",
+        "platforms": ["web", "desktop"]
       }
     ],
     "hooks": [

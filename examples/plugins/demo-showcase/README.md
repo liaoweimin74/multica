@@ -19,6 +19,7 @@ implementation was built against.
 | --- | --- | --- |
 | `panel` | `issue_panel` surface | The acceptance card: context, issue, comments, per-member note — all through the Action API, in a sandboxed iframe with no credential. |
 | `console` | `page` surface | A workspace-level view; the extension point with no issue in context. |
+| `overview` | `project_overview_section` surface | A card on the project overview page, below its resources section; the extension point that contributes a section to a page the host already renders. |
 | `generate_summary` | hook, `manual` + `ui`, `http` transport | A signed host-to-plugin round trip that writes back with the per-invocation callback token. |
 | `comment_watch` | hook, `event` (`comment.created`) | Asynchronous delivery that never blocks the host, with a failure switch that makes retry and circuit-breaker behaviour observable. |
 | `summary_template` | config, string (multiline) | The host-rendered config form; travels to hooks; never rendered from a secret. |
@@ -130,19 +131,22 @@ notify key), and the walkthrough runs:
 4. **Acceptance Console** — the page lists and edits the checklist entity:
    add a check (POST), edit one in place (PATCH — only the fields you change
    travel; host-owned columns are never rewritten), delete one (DELETE).
-5. **Observe retries** — restart the hook server with
+5. **Acceptance Overview Card** — open any project's overview page: the card
+   sits below the resources section and summarizes the workspace's acceptance
+   state — checklist counts and the per-issue discussion counters.
+6. **Observe retries** — restart the hook server with
    `DEMO_FAIL_FIRST=2`: the first two `comment_watch` deliveries answer 500 and
    arrive again with `attempt: 2, 3` before succeeding (the counter is written
    after the switch passes, so retries do not double-count). With
    `DEMO_FAIL_ALWAYS=1`, five failures inside five minutes trip the host's
    circuit breaker; deliveries pause without touching the host.
-6. **Upgrade prune** — publish a `0.2.0` that renames or drops the template
+7. **Upgrade prune** — publish a `0.2.0` that renames or drops the template
    field; the unreachable stored config (and any secret whose field is gone)
    is pruned at upgrade.
-7. **Disable** — the panel disappears and every Action API call, hook
+8. **Disable** — the panel disappears and every Action API call, hook
    invocation, and callback answers 403, while all rows stay put for a
    re-enable.
-8. **Uninstall** — one transaction takes the skill, both storage scopes,
+9. **Uninstall** — one transaction takes the skill, both storage scopes,
    secrets, invocation records, the entity schema, its physical table, and the
    installation itself. Nothing is left to silently reattach on a reinstall.
 
