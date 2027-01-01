@@ -19,6 +19,7 @@ implementation was built against.
 | --- | --- | --- |
 | `panel` | `issue_panel` surface | The acceptance card: context, issue, comments, per-member note — all through the Action API, in a sandboxed iframe with no credential. |
 | `console` | `page` surface | A workspace-level view; the extension point with no issue in context. |
+| `overview` | `project_overview_section` surface | A card on the project overview page, below its resources section; the extension point that contributes a section to a page the host already renders. |
 | `generate_summary` | hook, `manual` + `ui`, `http` transport | A signed host-to-plugin round trip that writes back with the per-invocation callback token. |
 | `comment_watch` | hook, `event` (`comment.created`) | Asynchronous delivery that never blocks the host, with a failure switch that makes retry and circuit-breaker behaviour observable. |
 | `summary_template` | config, string (multiline) | The host-rendered config form; travels to hooks; never rendered from a secret. |

@@ -18,6 +18,7 @@ import { PageHeader } from "../../layout/page-header";
 import { OBJECT_PAGE_BODY, ObjectSection } from "../../layout/object-page";
 import { TitleEditor, ContentEditor, ReadonlyContent } from "../../editor";
 import { useT } from "../../i18n";
+import { PluginProjectOverviewSection } from "../../plugins/plugin-project-overview-section";
 import { ProjectIcon } from "./project-icon";
 import { ProjectResourcesSection } from "./project-resources-section";
 
@@ -240,6 +241,7 @@ export function ProjectOverviewBody({
         </ObjectSection>
 
         <ProjectResourcesSection projectId={project.id} />
+        <PluginProjectOverviewSection />
       </div>
     </div>
   );

@@ -28,13 +28,15 @@ type Capabilities struct {
 func HostCapabilities() Capabilities {
 	return Capabilities{
 		// issue_panel mounts in PluginPanelSection; modal opens from a manual
-		// hook action. sidebar_panel stays off — it has no host location, and
+		// hook action; project_overview_section mounts on the project overview
+		// page. sidebar_panel stays off — it has no host location, and
 		// enabling a surface the host cannot render installs a plugin that
 		// silently never appears, which is precisely what this gate prevents.
 		SurfaceTypes: map[string]bool{
-			SurfaceIssuePanel: true,
-			SurfacePage:       true,
-			SurfaceModal:      true,
+			SurfaceIssuePanel:             true,
+			SurfacePage:                   true,
+			SurfaceModal:                  true,
+			SurfaceProjectOverviewSection: true,
 		},
 		// The agent trigger is not a call site the host drives: the hook is
 		// offered to an agent as an MCP tool and the agent decides. The

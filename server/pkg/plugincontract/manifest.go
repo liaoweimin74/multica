@@ -569,7 +569,7 @@ func (m Manifest) validateContributions() error {
 		}
 		surfaceKeys[surface.Key] = true
 		switch surface.Type {
-		case SurfaceIssuePanel, SurfaceSidebarPanel, SurfaceModal, SurfacePage:
+		case SurfaceIssuePanel, SurfaceSidebarPanel, SurfaceModal, SurfacePage, SurfaceProjectOverviewSection:
 		default:
 			return fmt.Errorf("%s.type is unsupported: %q", field, surface.Type)
 		}

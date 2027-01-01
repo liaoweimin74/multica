@@ -504,6 +504,37 @@ func TestCheckCapabilitiesReportsEveryUnavailableContribution(t *testing.T) {
 	}
 }
 
+// A new surface type must parse, install on this host, and fail loudly on a
+// host that has not shipped its runtime — the gate contract applied to the
+// surface this change adds.
+func TestProjectOverviewSectionSurfaceParsesAndGates(t *testing.T) {
+	manifest, _, err := ParseManifest(mutate(t, func(doc map[string]any) {
+		contributes := doc["contributes"].(map[string]any)
+		surfaces := contributes["surfaces"].([]any)
+		surfaces[0].(map[string]any)["type"] = SurfaceProjectOverviewSection
+	}))
+	if err != nil {
+		t.Fatalf("ParseManifest: %v", err)
+	}
+	if manifest.Contributes.Surfaces[0].Type != SurfaceProjectOverviewSection {
+		t.Fatalf("surface type = %q, want %q", manifest.Contributes.Surfaces[0].Type, SurfaceProjectOverviewSection)
+	}
+	if err := manifest.CheckCapabilities(HostCapabilities()); err != nil {
+		t.Fatalf("CheckCapabilities on this host: %v", err)
+	}
+
+	partial := HostCapabilities()
+	delete(partial.SurfaceTypes, SurfaceProjectOverviewSection)
+	err = manifest.CheckCapabilities(partial)
+	var unavailable *ErrCapabilityUnavailable
+	if !asCapabilityError(err, &unavailable) {
+		t.Fatalf("error type = %T, want *ErrCapabilityUnavailable", err)
+	}
+	if len(unavailable.Missing) != 1 || unavailable.Missing[0] != "surface "+SurfaceProjectOverviewSection {
+		t.Fatalf("missing = %v, want exactly [surface %s]", unavailable.Missing, SurfaceProjectOverviewSection)
+	}
+}
+
 // assertGateAgrees pins the gate to the host set in both directions: a shipped
 // capability reported as missing would fail every install of a plugin the host
 // can actually run, and an unshipped one left unreported would install a
