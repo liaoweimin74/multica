@@ -38,6 +38,10 @@ const apiMock = vi.hoisted(() => ({
   listIssueTableRows: vi.fn(), getIssue: vi.fn(),
   listArchivedInboxPage: vi.fn(), unarchiveInbox: vi.fn(),
 }));
+const pluginState = vi.hoisted(() => ({
+  enabled: false,
+  plugins: [] as Array<Record<string, unknown>>,
+}));
 const actions = vi.hoisted(() => ({
   sidebar: {
     items: [
@@ -53,6 +57,16 @@ const actions = vi.hoisted(() => ({
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/api")>()),
   api: apiMock,
+}));
+vi.mock("@multica/core/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/config")>()),
+  useFeatureEnabled: () => pluginState.enabled,
+}));
+vi.mock("@multica/core/plugins", () => ({
+  pluginInstallationsOptions: () => ({
+    queryKey: ["plugin-installations", "ws-1"],
+    queryFn: () => Promise.resolve({ plugins: pluginState.plugins }),
+  }),
 }));
 vi.mock("../../issue-views/use-view-actions", () => ({ useIssueViewActions: () => actions }));
 vi.mock("../../issue-views/delete-view-dialog", () => ({ DeleteViewDialog: () => null }));
@@ -79,7 +93,10 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
   return {
     ...actual,
     useWorkspacePaths: () => actual.paths.workspace("acme"),
-    useCurrentWorkspace: () => ({ id: "ws-1" }),
+    useCurrentWorkspace: () => ({ id: "ws-1", slug: "acme" }),
+    // The Work panel's plugin group reads the slug; the Harness renders no
+    // WorkspaceSlugProvider of its own.
+    useWorkspaceSlug: () => "acme",
   };
 });
 vi.mock("@multica/core/hooks", async (importOriginal) => ({
@@ -122,6 +139,26 @@ const ISSUE = {
   title: "Fix the sidebar",
   status: "todo",
 } as Issue;
+
+function pluginInstallation(): Record<string, unknown> {
+  return {
+    id: "installation-1",
+    plugin_key: "com.example.hello",
+    name: "Hello Plugin",
+    version: "1.0.0",
+    package_version_id: "version-1",
+    enabled: true,
+    granted_scopes: [],
+    config_schema: [],
+    config: {},
+    configured_secrets: [],
+    surfaces: [{ key: "dashboard", type: "page", name: "Dashboard", entry: "ui/main.js", platforms: [] }],
+    hooks: [],
+    resources: [],
+    created_at: "",
+    updated_at: "",
+  };
+}
 // An Inbox row's link also reads out who did what, after the title.
 const INBOX_ROW_NAME = new RegExp(`^${ISSUE.title}`);
 const OTHER = {
@@ -282,6 +319,8 @@ beforeEach(() => {
   } as unknown as IssueTableRowsResponse);
   // The issue page never finishes loading, so the panel cannot lean on it.
   apiMock.getIssue.mockReturnValue(new Promise<Issue>(() => {}));
+  pluginState.enabled = false;
+  pluginState.plugins = [];
 });
 
 function inboxItem(issue: Issue): InboxItem {
@@ -313,6 +352,16 @@ describe("WorkPanel sections", () => {
   it("orders Pinned, Inbox, Views, Projects", () => {
     renderPanel("/acme/my-issues", [PIN], [PROJECT]);
     expect(labels()).toEqual(["Pinned", "Inbox", "Views", "Projects"]);
+  });
+
+  // The V1 sidebar renders the plugin group ahead of every data section, so
+  // the classic panel keeps it before Projects too (after Views).
+  it("orders Plugins between Views and Projects when a page surface is installed", async () => {
+    pluginState.enabled = true;
+    pluginState.plugins = [pluginInstallation()];
+    renderPanel("/acme/my-issues", [PIN], [PROJECT]);
+    await waitFor(() => expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument());
+    expect(labels()).toEqual(["Pinned", "Inbox", "Views", "Plugins", "Projects"]);
   });
 
   // The panel body drops the top margin of a section that is its first child.

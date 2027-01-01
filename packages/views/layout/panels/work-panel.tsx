@@ -24,6 +24,7 @@ import { PanelBody, PanelHeader, isPathWithin } from "../panel-nav";
 import { INBOX_LIST, InboxSection, useInboxSectionRows } from "./inbox-section";
 import { PinnedSection, usePanelPins } from "./pinned-section";
 import { useKeptActiveItem } from "./sidebar-tree";
+import { PluginPagesSection } from "./plugin-pages-section";
 import { ProjectsSection, useIssueInTree } from "./work-tree";
 import { ViewsSection, sidebarViewItemSource } from "./views-section";
 
@@ -269,6 +270,10 @@ export function WorkPanel() {
               actions={viewActions}
             />
           )}
+
+          {/* The plugin group sits before Projects, matching the V1 sidebar,
+              where PluginPageSidebarSection mounts ahead of every data section. */}
+          {wsId && <PluginPagesSection />}
 
           {wsId && projectsReady && (
             <ProjectsSection
