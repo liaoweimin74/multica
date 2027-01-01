@@ -271,6 +271,10 @@ export function WorkPanel() {
             />
           )}
 
+          {/* The plugin group sits before Projects, matching the V1 sidebar,
+              where PluginPageSidebarSection mounts ahead of every data section. */}
+          {wsId && <PluginPagesSection />}
+
           {wsId && projectsReady && (
             <ProjectsSection
               wsId={wsId}
@@ -284,8 +288,6 @@ export function WorkPanel() {
               locatedSource={locatedSource}
             />
           )}
-
-          {wsId && <PluginPagesSection />}
         </PanelBody>
       </IssueContextMenuProvider>
     </>
