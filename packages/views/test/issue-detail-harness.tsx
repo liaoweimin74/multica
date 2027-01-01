@@ -352,6 +352,7 @@ export interface IssueDetailMockApi {
   unsubscribeFromIssue: Mock;
   unsubscribeFromIssueSubtree: Mock;
   listTasksByIssue: Mock;
+  listIssueChatSessionBindings: Mock;
   rerunIssue: Mock;
   listTaskMessages: Mock;
   listChildIssues: Mock;
@@ -397,6 +398,7 @@ const mockApiObj: IssueDetailMockApi = vi.hoisted(() => ({
   unsubscribeFromIssue: vi.fn().mockResolvedValue(undefined),
   unsubscribeFromIssueSubtree: vi.fn().mockResolvedValue(undefined),
   listTasksByIssue: vi.fn().mockResolvedValue([]),
+  listIssueChatSessionBindings: vi.fn().mockResolvedValue([]),
   rerunIssue: vi.fn(),
   listTaskMessages: vi.fn().mockResolvedValue([]),
   listChildIssues: vi.fn().mockResolvedValue({ issues: [] }),
@@ -942,6 +944,7 @@ export function resetIssueDetailTestState(): void {
   mockApiObj.listLabelsForIssue.mockResolvedValue({ labels: [] });
   mockApiObj.listIssues.mockResolvedValue({ issues: [], total: 0 });
   mockApiObj.listTasksByIssue.mockResolvedValue([]);
+  mockApiObj.listIssueChatSessionBindings.mockResolvedValue([]);
   mockApiObj.listTaskMessages.mockResolvedValue([]);
   mockApiObj.rerunIssue.mockResolvedValue({ id: "task-rerun" });
   mockApiObj.listMembers.mockResolvedValue([

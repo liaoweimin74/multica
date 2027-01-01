@@ -40,6 +40,7 @@ import { countActiveRuntimeTasks, deriveQueuedWaitKind } from "./queued-agent-sw
 import { TaskStatusIcon } from "./task-status-icon";
 import { useStatusLabel } from "./task-run-labels";
 import { commentRunOutput, isActiveCommentRun, showCommentRunInHeader, type CommentRun, type CommentRunLog, type DeliveredSteer } from "./comment-runs";
+import { RunSessionLink } from "../../chat/components/run-session-link";
 
 import { useRunAnimationVisibility, useRunDisclosureMotion } from "./use-run-comment-motion";
 
@@ -181,7 +182,7 @@ export function CommentRunLogButton({ run, viewState, earlierOutput = false }: {
         setLocalLogFromKeyboard(event.detail === 0);
         setLocalFullLogOpen(true);
       };
-  return <span className="inline-flex shrink-0" data-comment-actions data-run-id={earlierOutput ? undefined : run.task.id}>
+  return <span className="inline-flex shrink-0 items-center gap-0.5" data-comment-actions data-run-id={earlierOutput ? undefined : run.task.id}>
     <Tooltip>
       <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost"
         className="text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/50"
@@ -191,6 +192,7 @@ export function CommentRunLogButton({ run, viewState, earlierOutput = false }: {
       </Button>} />
       <TooltipContent>{t(($) => $.inline_run.full_log)}</TooltipContent>
     </Tooltip>
+    <RunSessionLink sessionId={run.task.issue_chat_session_id} showLabel />
     {fullLogOpen && <HeaderTranscriptDialog run={run} logFromKeyboard={logFromKeyboard} onOpenChange={setFullLogOpen} />}
   </span>;
 }
@@ -350,6 +352,7 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
               </button>
               {elapsed && <span className="shrink-0 whitespace-nowrap text-caption tabular-nums text-muted-foreground max-sm:hidden">{elapsed}</span>}
               {hasTranscript && fullLogButton}
+              <RunSessionLink sessionId={task.issue_chat_session_id} />
               <Tooltip>
                 <TooltipTrigger render={
                   <span className="shrink-0 cursor-default whitespace-nowrap text-caption text-muted-foreground">
@@ -414,6 +417,9 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
         <span className={cn("shrink-0 whitespace-nowrap text-label tabular-nums text-muted-foreground", showIdentity && !active && "@max-[32rem]/run:hidden")}>{elapsed}</span>
         {task.status === "queued" && <SwitchQueuedAgentPicker task={task} issueId={task.issue_id} variant="button" compactOnNarrow={showIdentity} />}
         {hasTranscript && fullLogButton}
+        {/* In-flight runs get the labeled entry: the reply that ends the run
+            has not landed yet, so this is the only way into its session. */}
+        <RunSessionLink sessionId={task.issue_chat_session_id} showLabel={active && !hasReply} />
         {stopButton}
         {(!hasReply || replacesFailureNotice) && ended && <Button
           size="xs" variant="outline" className={cn(showIdentity && "@max-[32rem]/run:size-6 @max-[32rem]/run:p-0")} disabled={retry.isPending || retry.isSuccess}

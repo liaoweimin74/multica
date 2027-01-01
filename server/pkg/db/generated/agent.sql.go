@@ -7336,7 +7336,8 @@ SELECT atq.id, atq.agent_id, atq.issue_id, atq.status, atq.priority,
             THEN jsonb_build_object('comment', atq.result->'comment')
        END::jsonb AS result,
        atq.error, atq.created_at, atq.context, atq.runtime_id, atq.work_dir,
-       atq.trigger_comment_id, atq.chat_session_id, atq.autopilot_run_id,
+       atq.trigger_comment_id, atq.chat_session_id, atq.issue_chat_session_id,
+       atq.autopilot_run_id,
        atq.attempt, atq.max_attempts, atq.parent_task_id, atq.failure_reason,
        atq.trigger_summary, atq.is_leader_task, atq.squad_id, atq.escalation_for_task_id,
        atq.originator_user_id, atq.coalesced_comment_ids, atq.delivered_comment_ids,
@@ -7380,6 +7381,7 @@ type ListIssueTimelineTasksRow struct {
 	WorkDir              pgtype.Text        `json:"work_dir"`
 	TriggerCommentID     pgtype.UUID        `json:"trigger_comment_id"`
 	ChatSessionID        pgtype.UUID        `json:"chat_session_id"`
+	IssueChatSessionID   pgtype.UUID        `json:"issue_chat_session_id"`
 	AutopilotRunID       pgtype.UUID        `json:"autopilot_run_id"`
 	Attempt              int32              `json:"attempt"`
 	MaxAttempts          int32              `json:"max_attempts"`
@@ -7451,6 +7453,7 @@ func (q *Queries) ListIssueTimelineTasks(ctx context.Context, arg ListIssueTimel
 			&i.WorkDir,
 			&i.TriggerCommentID,
 			&i.ChatSessionID,
+			&i.IssueChatSessionID,
 			&i.AutopilotRunID,
 			&i.Attempt,
 			&i.MaxAttempts,

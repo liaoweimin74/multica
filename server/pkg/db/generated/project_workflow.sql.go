@@ -231,7 +231,7 @@ type MaterializeProjectDefaultIssuesParams struct {
 // Stamps the project's NULL-workflow issues with the workflow they already
 // belong to, so a binding write that moves the default role to another entry
 // cannot silently rebind them (tasks never change workflow). Returns the
-// rows it stamped for the caller's post-commit snapshot broadcast.
+// number of rows it stamped.
 func (q *Queries) MaterializeProjectDefaultIssues(ctx context.Context, arg MaterializeProjectDefaultIssuesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, materializeProjectDefaultIssues, arg.WorkflowID, arg.WorkspaceID, arg.ProjectID)
 	if err != nil {

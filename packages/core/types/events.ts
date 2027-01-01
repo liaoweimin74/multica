@@ -427,6 +427,8 @@ export interface TaskQueuedPayload {
   agent_id: string;
   issue_id: string;
   chat_session_id?: string;
+  /** Per-run session minted by CreateAgentTask for an issue dispatch. */
+  issue_chat_session_id?: string;
   status: string;
 }
 
@@ -486,6 +488,8 @@ export interface TaskCompletedPayload {
   agent_id: string;
   issue_id: string;
   chat_session_id?: string;
+  /** The run session a completed issue run mirrored its reply into. Absent from older servers. */
+  issue_chat_session_id?: string;
   status: string;
   /** The issue revision after the run's last write. Absent from older servers. */
   issue_revision?: number;
@@ -503,6 +507,8 @@ export interface TaskFailedPayload {
   agent_id: string;
   issue_id: string;
   chat_session_id?: string;
+  /** The run session bound to the failed issue run, when one was minted. Absent from older servers. */
+  issue_chat_session_id?: string;
   status: string;
   failure_reason?: string;
   retry_pending?: boolean;
@@ -515,6 +521,8 @@ export interface TaskCancelledPayload {
   agent_id: string;
   issue_id: string;
   chat_session_id?: string;
+  /** The run session bound to the cancelled issue run, when one was minted. Absent from older servers. */
+  issue_chat_session_id?: string;
   status: string;
   /** The issue revision after the run's last write. Absent from older servers. */
   issue_revision?: number;

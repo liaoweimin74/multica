@@ -594,6 +594,7 @@ type AgentTaskResponse struct {
 	// Claimed only by daemons advertising first-turn-issue-v1.
 	FirstTurnIssue           json.RawMessage      `json:"first_turn_issue,omitempty"`
 	ChatSessionID            string               `json:"chat_session_id,omitempty"`             // non-empty for chat tasks
+	IssueChatSessionID       string               `json:"issue_chat_session_id,omitempty"`       // per-run session for issue tasks
 	ChatChannelType          string               `json:"chat_channel_type,omitempty"`           // "slack" when the chat session is backed by an IM channel; empty for a web-only chat. Makes the agent channel-aware (read history from the channel, not Multica)
 	ChatChannelDeliversFiles bool                 `json:"chat_channel_delivers_files,omitempty"` // server capability: THIS deployment can put a file the agent produced into THIS conversation — the adapter goes back for the bound attachment AND object storage exists to go back to. Absent/false on a server predating it, which is the safe reading: the agent is told to describe its file in words. Never inferred daemon-side from chat_channel_type; see handler.Handler.channelDeliversFiles
 	ChatType                 string               `json:"chat_type,omitempty"`                   // channel_chat_session_binding.chat_type — "group" for a shared room, "p2p" for a 1:1 with the bot. Lets the per-turn prompt tell the agent who else can read its replies; empty for a web-only chat
@@ -1070,6 +1071,7 @@ func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
 		// Surface the stable task source. A successful quick-create gains an
 		// issue link for navigation but retains its quick_create kind.
 		ChatSessionID:  uuidToString(t.ChatSessionID),
+		IssueChatSessionID: uuidToString(t.IssueChatSessionID),
 		AutopilotRunID: uuidToString(t.AutopilotRunID),
 		DocID:          uuidToString(t.DocID),
 		DocThreadID:    uuidToString(t.DocThreadID),

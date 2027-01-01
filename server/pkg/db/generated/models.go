@@ -1917,6 +1917,16 @@ type PinnedItem struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type PluginEntitySchema struct {
+	InstallationID pgtype.UUID        `json:"installation_id"`
+	EntityKey      string             `json:"entity_key"`
+	Fields         []byte             `json:"fields"`
+	SchemaDigest   string             `json:"schema_digest"`
+	TableName      string             `json:"table_name"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type PluginHookSchedule struct {
 	ID             pgtype.UUID        `json:"id"`
 	InstallationID pgtype.UUID        `json:"installation_id"`
