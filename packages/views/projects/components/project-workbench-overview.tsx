@@ -46,6 +46,7 @@ import { ProjectLeadPicker } from "./project-lead-picker";
 import { ProjectLeadValue } from "./project-lead-value";
 import { ProjectResourcesSection } from "./project-resources-section";
 import { ProjectStartDatePicker } from "./project-start-date-picker";
+import { PluginProjectOverviewSection } from "../../plugins/plugin-project-overview-section";
 
 /** Shared trigger style for all inline core properties so font size, height, and hover match pixel-for-pixel. */
 const INLINE_PROPERTY_TRIGGER =
@@ -386,6 +387,15 @@ export function ProjectWorkbenchOverview({
             defaultOpen={false}
           />
         </div>
+
+        {/* Plugin overview cards, same position as the classic overview: below
+            the resources section, inside this overflow-y-auto scroll container.
+            The workbench only renders for non-guests (project-detail gates
+            showWorkbench on !guest), so a guest never reaches this tree;
+            readOnly={isArchived} keeps archived projects on the classic page's
+            behaviour, where archived walks the guest branch and renders no
+            plugin cards. */}
+        <PluginProjectOverviewSection readOnly={isArchived} />
       </div>
     </div>
   );
