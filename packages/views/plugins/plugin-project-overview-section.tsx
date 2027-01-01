@@ -32,7 +32,9 @@ export function PluginProjectOverviewSection({ readOnly = false }: { readOnly?: 
   const wsId = useCurrentWorkspace()?.id ?? "";
   const { data } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0,
+    // Guests do not get the installations list — the query would 403 — and
+    // their branch never renders this section anyway.
+    enabled: pluginsEnabled && wsId.length > 0 && !readOnly,
   });
 
   const sections = useMemo(() => {
