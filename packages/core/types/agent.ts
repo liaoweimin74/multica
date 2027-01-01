@@ -384,6 +384,8 @@ export interface AgentTask {
   created_at: string;
   /** Non-empty when the task was spawned from a chat session. */
   chat_session_id?: string;
+  /** Per-run session bound to an issue task (one session per workflow node run). */
+  issue_chat_session_id?: string;
   /** Non-empty when the task was spawned by an autopilot run. */
   autopilot_run_id?: string;
   /** Non-empty when this task belongs to a squad execution chain (leader or delegated member). */

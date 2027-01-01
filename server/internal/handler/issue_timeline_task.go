@@ -22,6 +22,7 @@ func timelineTask(r db.ListIssueTimelineTasksRow) db.AgentTaskQueue {
 		WorkDir:              r.WorkDir,
 		TriggerCommentID:     r.TriggerCommentID,
 		ChatSessionID:        r.ChatSessionID,
+		IssueChatSessionID:   r.IssueChatSessionID,
 		AutopilotRunID:       r.AutopilotRunID,
 		Attempt:              r.Attempt,
 		MaxAttempts:          r.MaxAttempts,
