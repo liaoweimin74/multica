@@ -211,11 +211,19 @@ export const BoardColumn = memo(function BoardColumn({
     </div>
   );
 
+  // Height contract: a column always fills its parent's height instead of
+  // relying on being a direct flex item of the board's row scroller
+  // (cross-axis stretch). An intermediate wrapper — e.g. a scroll frame that
+  // tags columns for a minimap — turns the vertical stretch into a main-axis
+  // constraint that a content-sized child ignores, so the column collapses to
+  // its content height and board column bottoms misalign. h-full keeps the
+  // column stretched under any parent with a definite height; as a direct
+  // child of the scroller it resolves to the same size stretch gives today.
   return (
     <div
       data-mc="board-column"
       style={{ width: BOARD_COL_WIDTH }}
-      className={`group/column relative flex shrink-0 flex-col rounded-board-column bg-board-column p-2 transition-shadow duration-150 motion-reduce:transition-none ${
+      className={`group/column relative flex h-full shrink-0 flex-col rounded-board-column bg-board-column p-2 transition-shadow duration-150 motion-reduce:transition-none ${
         hint ? "ring-2 ring-brand/30" : ""
       }`}
     >

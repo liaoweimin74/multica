@@ -328,6 +328,21 @@ describe("Board grouped by project", () => {
     expect(screen.getAllByText(`Board ordered by ${field}`).length).toBeGreaterThan(0);
   });
 
+  it("keeps every column root carrying the fill-parent height contract", () => {
+    // BoardColumn fills its parent (h-full) instead of relying on being a
+    // direct flex item of the scroller: an intermediate wrapper (like a
+    // horizontal-scroll minimap frame) turns the scroller's cross-axis
+    // stretch into a main-axis constraint the column would ignore, leaving
+    // columns content-sized and their bottoms misaligned.
+    render();
+
+    const columns = document.querySelectorAll<HTMLElement>("[data-mc=board-column]");
+    expect(columns.length).toBeGreaterThan(0);
+    for (const column of columns) {
+      expect(column.className).toContain("h-full");
+    }
+  });
+
   it("brings the column strip back to where it was scrolled sideways", () => {
     render({
       scrollAdapter: {
