@@ -119,15 +119,17 @@ var (
 	rootDottedAgentsEnabledRe = regexp.MustCompile(`^\s*agents\s*\.\s*enabled\s*=`)
 )
 
-// codexMultiAgentEnabled reports whether the user opted into keeping Codex
-// native multi-agent on for daemon-managed tasks.
+// codexMultiAgentEnabled reports whether Codex native multi-agent is enabled
+// for daemon-managed tasks. It is on by default now that the platform records
+// subagent threads as first-class rows and drains them before the parent run
+// settles; set the env var to a falsy value (0/false/no/off) to opt out.
 func codexMultiAgentEnabled() bool {
 	raw := strings.TrimSpace(os.Getenv(MulticaCodexMultiAgentEnv))
 	switch strings.ToLower(raw) {
-	case "1", "true", "yes", "on":
-		return true
+	case "0", "false", "no", "off":
+		return false
 	}
-	return false
+	return true
 }
 
 func codexAgentsEnabledSupported(detectedVersion string) bool {
@@ -335,24 +337,9 @@ func hasRootMultiAgentV2Table(content string) bool {
 
 // ensureCodexMultiAgentConfig writes the daemon-managed multi-agent and
 // agents blocks into the per-task config.toml so Codex native subagents
-// stay disabled.
+// stay disabled. Callers gate this on codexMultiAgentEnabled().
 // Idempotent: running it twice produces the same file.
-//
-// When MULTICA_CODEX_MULTI_AGENT is set to a truthy value, the function is
-// a no-op — the user has explicitly opted into Codex native subagents and
-// accepts the lifecycle risk. Toggling the env var across prepare runs is
-// not supported: the per-task config is short-lived (recreated per task),
-// so users should set the var once at daemon start.
 func ensureCodexMultiAgentConfig(configPath, detectedVersion string, logger *slog.Logger) error {
-	if codexMultiAgentEnabled() {
-		if logger != nil {
-			logger.Info("codex multi-agent: leaving Codex native multi-agent untouched per MULTICA_CODEX_MULTI_AGENT",
-				"config_path", configPath,
-			)
-		}
-		return nil
-	}
-
 	data, err := os.ReadFile(configPath)
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("read config.toml: %w", err)

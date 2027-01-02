@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useAuthStore } from "@multica/core/auth";
@@ -11,8 +11,10 @@ import { canAssignAgent } from "../../issues/components/pickers/assignee-picker"
 import { useWorkspaceAgentAvailability } from "@multica/core/agents";
 import {
   chatSessionsOptions,
+  chatThreadTreeOptions,
   chatKeys,
   sortChatSessions,
+  threadSessionFromTreeRow,
 } from "@multica/core/chat/queries";
 import {
   useCreateChatSession,
@@ -20,6 +22,7 @@ import {
   useSetChatSessionArchived,
 } from "@multica/core/chat/mutations";
 import { useChatStore } from "@multica/core/chat";
+import type { ChatThreadTreeThread } from "@multica/core/api/schemas";
 import { refetchChatSessionsAfterCommit } from "@multica/core/chat/session-list";
 import { runtimeListOptions } from "@multica/core/runtimes";
 import { useChatProjectContextSupport } from "./use-chat-project-context-support";
@@ -44,6 +47,7 @@ import type { Agent, ChatPendingTask, Squad } from "@multica/core/types";
 const uiLogger = createLogger("chat.ui");
 const EMPTY_SQUADS: Squad[] = [];
 const EMPTY_PRESENCE_MAP: ReadonlyMap<string, AgentPresenceDetail> = new Map();
+const EMPTY_THREAD_ROWS: ChatThreadTreeThread[] = [];
 
 export { seedAcceptedPendingTask };
 
@@ -163,12 +167,27 @@ export function useChatWorkspaceController(opts?: {
   const { data: sessions = [], isSuccess: sessionsLoaded } = useQuery(
     chatSessionsOptions(wsId),
   );
+  // Subagent thread sessions are excluded from the flat sessions list and
+  // appear in the three-level tree instead; merge them for selection, message
+  // loading, draft isolation, and read-state reconciliation.
+  const { data: threadTree } = useQuery(chatThreadTreeOptions(wsId));
+  const threadRows = threadTree?.threads ?? EMPTY_THREAD_ROWS;
+  const allSessions = useMemo(
+    () => [
+      ...sessions,
+      ...threadRows.map((row) => threadSessionFromTreeRow(row, wsId)),
+    ],
+    [sessions, threadRows, wsId],
+  );
+  const activeThreadCanSend = activeSessionId
+    ? threadRows.find((row) => row.chat_session_id === activeSessionId)?.can_send
+    : undefined;
   const { data: projects = [], isSuccess: projectsLoaded } = useQuery(
     projectListOptions(wsId),
   );
 
   const currentSession = activeSessionId
-    ? sessions.find((s) => s.id === activeSessionId)
+    ? allSessions.find((s) => s.id === activeSessionId)
     : null;
   const isSessionArchived = currentSession?.status === "archived";
   const candidateProjectId = currentSession
@@ -251,14 +270,14 @@ export function useChatWorkspaceController(opts?: {
   const projectContextSupport = useChatProjectContextSupport(wsId, activeAgent);
 
   const currentHasUnread =
-    sessions.find((s) => s.id === activeSessionId)?.has_unread ?? false;
+    allSessions.find((s) => s.id === activeSessionId)?.has_unread ?? false;
 
   const sessionPromiseRef = useRef<{ wsId: string; promise: Promise<string> } | null>(null);
   const ensureSession = useCallback(async (): Promise<string | null> => {
     if (
       activeSessionId &&
       (!sessionsLoaded ||
-        sessions.some((s) => s.id === activeSessionId) ||
+        allSessions.some((s) => s.id === activeSessionId) ||
         hasInFlightPendingTask(qc, activeSessionId))
     ) {
       return activeSessionId;
@@ -294,7 +313,7 @@ export function useChatWorkspaceController(opts?: {
     createSession,
     pendingModel,
     pendingPermissionMode,
-    sessions,
+    allSessions,
     sessionsLoaded,
     qc,
   ]);
@@ -303,11 +322,11 @@ export function useChatWorkspaceController(opts?: {
   useEffect(() => {
     if (getCurrentWsId() !== wsId) return;
     if (!activeSessionId || !sessionsLoaded) return;
-    if (sessions.some((s) => s.id === activeSessionId)) return;
+    if (allSessions.some((s) => s.id === activeSessionId)) return;
     if (hasInFlightPendingTask(qc, activeSessionId)) return;
     uiLogger.info("clearing dangling activeSessionId", { sessionId: activeSessionId });
     setActiveSession(null);
-  }, [wsId, activeSessionId, sessionsLoaded, sessions, qc, setActiveSession]);
+  }, [wsId, activeSessionId, sessionsLoaded, allSessions, qc, setActiveSession]);
 
   const onSendAccepted = useCallback(
     ({
@@ -381,7 +400,7 @@ export function useChatWorkspaceController(opts?: {
     slashSkillAgent,
     memberRole,
     isActive,
-    isReadOnly: isSessionArchived,
+    isReadOnly: isSessionArchived || activeThreadCanSend === false,
     noAgent,
     ensureSession,
     onSendAccepted,

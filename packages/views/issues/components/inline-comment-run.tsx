@@ -23,7 +23,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@multica/ui/components/
 import { cn } from "@multica/ui/lib/utils";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { AgentTranscriptDialog, StepBody } from "../../common/task-transcript/agent-transcript-dialog";
-import { buildTimeline } from "../../common/task-transcript/build-timeline";
+import { buildTimeline, type TimelineItem } from "../../common/task-transcript/build-timeline";
 import { callDetailsHidden, HiddenDetails, HiddenDetailsNotice } from "../../common/task-transcript/tool-details-hidden";
 import { buildSteps, groupSteps, isCallStep, isGroupRow, type TraceCallStep, type TraceRow, type TraceStep } from "../../common/task-transcript/build-steps";
 import { traceEventSummary, traceToolArgSummary } from "../../common/task-transcript/trace-event-presenter";
@@ -216,6 +216,53 @@ function HeaderTranscriptDialog({ run, logFromKeyboard, onOpenChange }: {
       </div> : undefined} />;
 }
 
+/**
+ * The inline transcript rows shared by the run block's expandable section and
+ * the chat run-session panel: loading / error / empty states, the
+ * show-earlier tail window, steers interleaved at the position the agent read
+ * them, and one row per step group. Callers gate mounting (expanded /
+ * always-on) and own the transcript query state.
+ */
+export function InlineTranscriptSteps({
+  items,
+  steers,
+  live,
+  issueId,
+  formatEnabled = true,
+  queryState,
+  className,
+  presentation = "inline",
+}: {
+  items: TimelineItem[];
+  steers: readonly DeliveredSteer[];
+  live: boolean;
+  issueId: string;
+  formatEnabled?: boolean;
+  queryState: { isPending: boolean; isError: boolean; refetch: () => void };
+  className?: string;
+  presentation?: "inline" | "quiet-row";
+}) {
+  const { t } = useT("issues");
+  const wsId = useWorkspaceId();
+  const formatText = useTraceIssueLabels(wsId, issueId, items, formatEnabled);
+  const [visibleCount, setVisibleCount] = useState(12);
+  const steps = useMemo(() => buildSteps(items), [items]);
+  const rows = useMemo(() => groupSteps(steps), [steps]);
+  return (
+    <div className={cn("min-w-0 space-y-1", presentation === "quiet-row" ? "mt-1.5 ml-6" : "mt-2", className)}>
+      {queryState.isPending && <p className="text-caption text-muted-foreground">{t(($) => $.inline_run.loading)}</p>}
+      {queryState.isError && <div role="alert" className="text-caption text-destructive">{t(($) => $.inline_run.load_failed)}
+        <button className="ml-2 underline" type="button" onClick={() => void queryState.refetch()}>{t(($) => $.inline_run.try_again)}</button></div>}
+      {!queryState.isPending && !queryState.isError && rows.length === 0 && <p className="text-caption text-muted-foreground">{t(($) => $.inline_run.empty)}</p>}
+      {rows.length > visibleCount && <button type="button" className="py-1 text-caption text-muted-foreground hover:text-foreground"
+        onClick={() => setVisibleCount((count) => count + 12)}>{t(($) => $.inline_run.show_earlier, { count: rows.length - visibleCount })}</button>}
+      {interleaveSteers(rows.slice(-visibleCount), steers, rows.length > visibleCount).map((item) => "steer" in item
+        ? <InlineSteer key={`steer:${item.steer.id}`} steer={item.steer} />
+        : <InlineStep key={item.row.seq} row={item.row} live={live} formatText={formatText} />)}
+    </div>
+  );
+}
+
 function InlineCommentRunBody({ run, className, viewState, showIdentity = false, presentation = "inline", replyTo, replacesFailureNotice = false, highlighted = false }: InlineCommentRunProps) {
   const { task, hasReply } = run;
   const { t } = useT("issues");
@@ -239,7 +286,6 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
   const state = viewState ?? localViewState;
   const { expanded, setExpanded, fullLogOpen, setFullLogOpen, openFullLog, logFromKeyboard } = state;
   const [now, setNow] = useState(Date.now);
-  const [visibleCount, setVisibleCount] = useState(12);
   const animationVisibility = useRunAnimationVisibility<HTMLDivElement>();
   const retry = useRetryIssueRun(task.issue_id);
   const regionId = useId();
@@ -252,7 +298,6 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
   const items = useMemo(() => buildTimeline(data ?? []), [data]);
   const formatText = useTraceIssueLabels(useWorkspaceId(), task.issue_id, items, loadTranscript);
   const steps = useMemo(() => buildSteps(items), [items]);
-  const rows = useMemo(() => groupSteps(steps), [steps]);
   // Messages that steered this turn, placed in its step list where it read them.
   const steers = run.steers ?? NO_STEERS;
   useEffect(() => {
@@ -303,17 +348,15 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
   // Before the agent session starts there is no transcript to open.
   const hasTranscript = !PRE_RUN_STATUSES.includes(task.status);
   const expandedSteps = expanded && (
-    <div ref={state.disclosure.contentRef} id={regionId} className={cn("min-w-0 space-y-1", presentation === "quiet-row" ? "mt-1.5 ml-6" : "mt-2")}>
-      {isPending && <p className="text-caption text-muted-foreground">{t(($) => $.inline_run.loading)}</p>}
-      {isError && <div role="alert" className="text-caption text-destructive">{t(($) => $.inline_run.load_failed)}
-        <button className="ml-2 underline" type="button" onClick={() => void refetch()}>{t(($) => $.inline_run.try_again)}</button></div>}
-      {!isPending && !isError && rows.length === 0 && <p className="text-caption text-muted-foreground">{t(($) => $.inline_run.empty)}</p>}
-      {rows.length > visibleCount && <button type="button" className="py-1 text-caption text-muted-foreground hover:text-foreground"
-        onClick={() => setVisibleCount((count) => count + 12)}>{t(($) => $.inline_run.show_earlier, { count: rows.length - visibleCount })}</button>}
-      {interleaveSteers(rows.slice(-visibleCount), steers, rows.length > visibleCount).map((item) => "steer" in item
-        ? <InlineSteer key={`steer:${item.steer.id}`} steer={item.steer} />
-        : <InlineStep key={item.row.seq} row={item.row} live={active} formatText={formatText} />)}
-    </div>
+    <InlineTranscriptSteps
+      items={items}
+      steers={steers}
+      live={active}
+      issueId={task.issue_id}
+      formatEnabled={loadTranscript}
+      queryState={{ isPending, isError, refetch: () => void refetch() }}
+      presentation={presentation === "quiet-row" ? "quiet-row" : "inline"}
+    />
   );
   if (presentation === "quiet-row") {
     const completedAt = task.completed_at ?? task.created_at;

@@ -47,6 +47,9 @@ vi.mock("@multica/core/paths", () => ({
     agentDetail: (id: string) => `/ws-1/agents/${id}`,
     runtimes: () => "/ws-1/runtimes",
   }),
+  // RunSessionTranscript (mounted above every ChatConversationBody branch)
+  // reads the workspace here; the real module is otherwise unused by this test.
+  useCurrentWorkspace: () => ({ id: "ws-1" }),
 }));
 vi.mock("@multica/core/platform", () => ({ getCurrentWsId: () => "ws-1" }));
 vi.mock("@multica/core/api", () => ({

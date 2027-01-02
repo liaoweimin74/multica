@@ -784,6 +784,13 @@ func (h *Handler) SetChatSessionArchived(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "failed to update chat session")
 		return
 	}
+	if _, err := qtx.SetChildChatSessionsArchived(r.Context(), db.SetChildChatSessionsArchivedParams{
+		ParentSessionID: session.ID,
+		Archived:        req.Archived,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update child agent thread sessions")
+		return
+	}
 
 	// Rows cancelled inside the tx, broadcast after it commits. nil when the
 	// request unarchives and nil for a web-only chat; BroadcastCancelledTasks

@@ -7,10 +7,23 @@ import { renderWithI18n } from "../../test/i18n";
 
 const mockState = vi.hoisted(() => ({
   taskMessagesOptions: vi.fn(),
+  bindings: [] as Array<{ issue_id: string; session_id: string; title: string }>,
 }));
 
 vi.mock("@multica/core/chat/queries", () => ({
   taskMessagesOptions: mockState.taskMessagesOptions,
+  useIssueChatSessionBindings: () => mockState.bindings,
+}));
+
+vi.mock("@multica/core/paths", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/paths")>();
+  return { ...actual, useWorkspaceSlug: () => "ws-1" };
+});
+
+vi.mock("../../navigation", () => ({
+  AppLink: ({ href, className, ...rest }: React.ComponentProps<"a">) => (
+    <a href={href} className={className} {...rest} />
+  ),
 }));
 
 vi.mock("../../common/actor-avatar", () => ({
@@ -71,6 +84,7 @@ function makeTask(overrides: Partial<AgentTask> = {}): AgentTask {
 beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
+  mockState.bindings = [];
   useExecutionLogStore.setState({ includeSubIssues: false });
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-06-08T08:05:04Z"));
@@ -370,6 +384,38 @@ describe("ActiveTaskRow", () => {
     expect(jump).toHaveTextContent("Started from comment");
     fireEvent.click(jump);
     expect(onJump).toHaveBeenCalledOnce();
+  });
+
+  it("shows the per-run chat entry without requiring hover", () => {
+    renderWithI18n(
+      <ActiveTaskRow
+        task={makeTask({ issue_chat_session_id: "session-1" })}
+        issueId="issue-1"
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Open chat" });
+    expect(link).toHaveAttribute("href", "/ws-1/chat?session=session-1");
+    // Hover-only actions live in a separate container; the chat link must not be inside it.
+    expect(link.closest("[class*='group-hover/execution-log-row']")).toBeNull();
+  });
+
+  it("keeps the section header free of issue-level chat links", () => {
+    mockState.bindings = [
+      { issue_id: "issue-1", session_id: "session-latest", title: "Latest" },
+      { issue_id: "issue-1", session_id: "session-old", title: "Old" },
+    ];
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(issueKeys.tasks("issue-1"), [
+      makeTask({ id: "task-1", status: "completed", completed_at: "2026-06-08T08:02:00Z", issue_chat_session_id: "session-task-1" }),
+    ]);
+    renderWithI18n(
+      <QueryClientProvider client={queryClient}>
+        <ExecutionLogSection issueId="issue-1" identifier="MUL-1" />
+      </QueryClientProvider>,
+    );
+    const links = screen.getAllByRole("link", { name: "Open chat" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/ws-1/chat?session=session-task-1");
   });
 });
 

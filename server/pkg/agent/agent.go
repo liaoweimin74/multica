@@ -509,6 +509,9 @@ type Config struct {
 	// the same conversation for supported backends (Codex, Claude Code). Nil
 	// disables pooling and preserves one-process-per-turn behavior.
 	WarmPool *WarmSessionPool
+	// OnAgentThread reports subagent thread lifecycle events detected in the
+	// provider's event stream (Codex native multi-agent). Nil disables it.
+	OnAgentThread func(AgentThreadEvent)
 }
 
 // New creates a Backend for the given agent type.

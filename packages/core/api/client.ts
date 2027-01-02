@@ -376,6 +376,7 @@ import { parseWithFallback } from "./schema";
 import { getApiRequestObserver } from "./request-observer";
 import { ApiError, errorCode } from "./errors";
 import {
+  type ChatThreadTreeResponse,
   RuntimeProfileSchema,
   RuntimeProfileListSchema,
   AgentTaskListSchema,
@@ -392,6 +393,7 @@ import {
   ChatPendingTaskSchema,
   ChatQueuedTaskSchema,
   ChatSessionListSchema,
+  ChatThreadTreeResponseSchema,
   IssueChatSessionBindingListSchema,
   PrioritizeQueuedChatTaskResponseSchema,
   ReorderQueuedChatTasksResponseSchema,
@@ -5581,6 +5583,17 @@ export class ApiClient {
     return parseWithFallback(raw, IssueChatSessionBindingListSchema, [], {
       endpoint: "GET /api/chat/sessions/issue-bindings",
     });
+  }
+
+  /** Issue -> run session -> subagent thread hierarchy for the chat sidebar. */
+  async getChatThreadTree(): Promise<ChatThreadTreeResponse> {
+    const raw: unknown = await this.fetch("/api/chat/sessions/thread-tree");
+    return parseWithFallback(
+      raw,
+      ChatThreadTreeResponseSchema,
+      { runs: [], threads: [] },
+      { endpoint: "GET /api/chat/sessions/thread-tree" },
+    );
   }
 
   async setChatSessionPinned(id: string, pinned: boolean): Promise<ChatSession> {

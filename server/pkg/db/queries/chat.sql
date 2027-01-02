@@ -234,6 +234,7 @@ WHERE chat_session_id = $1;
 SELECT EXISTS (
     SELECT 1 FROM agent_task_queue
     WHERE chat_session_id = $1
+      AND task_kind = 'turn'
       AND status IN ('dispatched', 'running', 'waiting_local_directory')
 )::boolean;
 
@@ -353,6 +354,7 @@ LEFT JOIN LATERAL (
 WHERE cs.workspace_id = $1 AND cs.creator_id = $2 AND cs.status = 'active'
   AND cs.is_project_main = FALSE
   AND NOT cs.is_project_channel
+  AND cs.parent_session_id IS NULL
   AND (
     cs.explicitly_created_at IS NOT NULL
     OR
@@ -392,6 +394,7 @@ LEFT JOIN LATERAL (
 WHERE cs.workspace_id = $1 AND cs.creator_id = $2
   AND cs.is_project_main = FALSE
   AND NOT cs.is_project_channel
+  AND cs.parent_session_id IS NULL
   AND (
     cs.explicitly_created_at IS NOT NULL
     OR
@@ -563,6 +566,15 @@ SET status = CASE WHEN @archived::bool THEN 'archived' ELSE 'active' END,
     updated_at = now()
 WHERE id = $1
 RETURNING *;
+
+-- name: SetChildChatSessionsArchived :many
+-- Archive/unarchive follows the parent run session: subagent thread sessions
+-- share its visibility and read-only state.
+UPDATE chat_session
+SET status = CASE WHEN @archived::bool THEN 'archived' ELSE 'active' END,
+    updated_at = now()
+WHERE parent_session_id = sqlc.arg('parent_session_id')
+RETURNING id;
 
 -- name: UpdateChatSessionSession :exec
 -- Updates the resume pointer for a chat session ONLY when the task's agent still
@@ -2069,6 +2081,7 @@ LIMIT 1;
 SELECT EXISTS (
   SELECT 1 FROM agent_task_queue
   WHERE chat_session_id = $1
+    AND task_kind = 'turn'
     AND status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
 ) AS has_active;
 
@@ -2079,6 +2092,7 @@ WITH head AS (
     SELECT id
     FROM agent_task_queue
     WHERE chat_session_id = $1
+      AND task_kind = 'turn'
       AND status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
       AND regenerate_quick_actions_for IS NULL
     ORDER BY
@@ -2093,6 +2107,7 @@ WITH head AS (
 SELECT head.id, EXISTS (
     SELECT 1 FROM agent_task_queue AS followup
     WHERE followup.chat_session_id = $1
+      AND followup.task_kind = 'turn'
       AND followup.status = 'queued'
       AND followup.context->>'queue_after_task_id' = head.id::text
 ) AS keep_order
@@ -2105,7 +2120,7 @@ FROM head;
 -- elapsed = now - task.created_at), so the pill survives refresh / reopen
 -- without "resetting to 0s".
 SELECT id, status, created_at FROM agent_task_queue
-WHERE chat_session_id = $1 AND status IN ('queued', 'dispatched', 'running', 'waiting_local_directory')
+WHERE chat_session_id = $1 AND task_kind = 'turn' AND status IN ('queued', 'dispatched', 'running', 'waiting_local_directory')
   -- Background quick-actions regeneration passes are invisible to the chat UI:
   -- they own no assistant turn and must not raise the StatusPill or disable the
   -- composer (MUL-5149 refresh follow-up).
@@ -2150,6 +2165,7 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) AS message ON TRUE
 WHERE task.chat_session_id = $1
+  AND task.task_kind = 'turn'
   AND task.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
   AND task.regenerate_quick_actions_for IS NULL
 ORDER BY
@@ -2168,6 +2184,7 @@ WITH target AS MATERIALIZED (
   FROM agent_task_queue AS candidate
   WHERE candidate.id = sqlc.arg('id')
     AND candidate.chat_session_id = sqlc.arg('chat_session_id')
+    AND candidate.task_kind = 'turn'
     AND candidate.status = 'queued'
     -- "Send now" is valid only while there is a visible claimed task for the
     -- client to cancel. If the visible head is still queued (or deferred), the
@@ -2176,6 +2193,7 @@ WITH target AS MATERIALIZED (
       SELECT 1
       FROM agent_task_queue AS active
       WHERE active.chat_session_id = sqlc.arg('chat_session_id')
+        AND active.task_kind = 'turn'
         AND active.status IN ('dispatched', 'running', 'waiting_local_directory')
         AND active.regenerate_quick_actions_for IS NULL
     )
@@ -2184,6 +2202,7 @@ WITH target AS MATERIALIZED (
   UPDATE agent_task_queue AS queued
   SET priority = 3
   WHERE queued.chat_session_id = sqlc.arg('chat_session_id')
+    AND queued.task_kind = 'turn'
     AND queued.id <> sqlc.arg('id')
     AND queued.status = 'queued'
     AND queued.priority >= 4
@@ -2201,6 +2220,7 @@ SELECT
     SELECT active.id
     FROM agent_task_queue AS active
     WHERE active.chat_session_id = sqlc.arg('chat_session_id')
+      AND active.task_kind = 'turn'
       AND active.status IN ('dispatched', 'running', 'waiting_local_directory')
       AND active.regenerate_quick_actions_for IS NULL
     ORDER BY active.created_at ASC, active.id ASC
@@ -2246,6 +2266,7 @@ SELECT atq.id AS task_id, atq.status, COALESCE(atq.chat_session_id, atq.issue_ch
 FROM agent_task_queue atq
 JOIN chat_session cs ON cs.id = COALESCE(atq.chat_session_id, atq.issue_chat_session_id)
 WHERE COALESCE(atq.chat_session_id, atq.issue_chat_session_id) IS NOT NULL
+  AND atq.task_kind = 'turn'
   AND atq.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
   -- Exclude background quick-actions regeneration passes: they own no assistant
   -- turn and must not surface as "running" chat work (MUL-5149 refresh follow-up).
@@ -2271,6 +2292,7 @@ SELECT EXISTS (
   FROM agent_task_queue atq
   JOIN chat_session cs ON cs.id = COALESCE(atq.chat_session_id, atq.issue_chat_session_id)
   WHERE COALESCE(atq.chat_session_id, atq.issue_chat_session_id) IS NOT NULL
+    AND atq.task_kind = 'turn'
     AND atq.status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
     -- Background quick-actions regeneration passes own no visible turn and must
     -- never light the FAB "running" indicator (MUL-5149 refresh follow-up).
@@ -2532,17 +2554,18 @@ SELECT id, COALESCE(chat_input_task_id, id)::uuid AS input_task_id
 FROM agent_task_queue
 WHERE id = ANY(sqlc.arg(task_ids)::uuid[]);
 
--- name: GetChatSessionByIssue :one
--- The unique partial index on chat_session(issue_id) enforces one conversation
--- per issue. Workspace_id is checked by callers against the session row.
-SELECT * FROM chat_session WHERE issue_id = $1;
+-- name: ListChatSessionsByIssue :many
+-- Conversations are created per workflow-node run (one chat session per
+-- agent_task_queue.issue_chat_session_id), so an issue can have many.
+-- Ordered newest first; workspace_id is checked by callers against the rows.
+SELECT * FROM chat_session WHERE issue_id = $1 ORDER BY created_at DESC, id DESC;
 
 -- name: ListIssueChatSessionBindings :many
 SELECT cs.issue_id, cs.id AS session_id, cs.title, i.project_id
 FROM chat_session cs
 JOIN issue i ON i.id = cs.issue_id AND i.workspace_id = cs.workspace_id
 WHERE cs.workspace_id = $1 AND cs.issue_id IS NOT NULL
-ORDER BY cs.created_at DESC;
+ORDER BY cs.updated_at DESC, cs.created_at DESC;
 
 -- name: SetChatSessionModel :one
 UPDATE chat_session SET model = sqlc.narg('model')::text, updated_at = now()
@@ -2558,7 +2581,8 @@ RETURNING *;
 -- name: GetIssueChatSessionPermissionMode :one
 SELECT cs.permission_mode FROM chat_session cs
 JOIN issue i ON i.id = cs.issue_id AND i.workspace_id = cs.workspace_id
-WHERE cs.issue_id = $1 AND i.workspace_id = $2;
+WHERE cs.issue_id = $1 AND i.workspace_id = $2
+ORDER BY cs.created_at DESC, cs.id DESC LIMIT 1;
 
 -- name: SetChatSessionContextTokens :exec
 -- Latest reported context footprint for the session (largest single request's
@@ -2581,7 +2605,8 @@ SELECT * FROM chat_message WHERE comment_id = $1;
 -- name: GetIssueChatSessionModel :one
 SELECT cs.model FROM chat_session cs
 JOIN issue i ON i.id = cs.issue_id AND i.workspace_id = cs.workspace_id
-WHERE cs.issue_id = $1 AND i.workspace_id = $2;
+WHERE cs.issue_id = $1 AND i.workspace_id = $2
+ORDER BY cs.created_at DESC, cs.id DESC LIMIT 1;
 
 -- name: ListActiveTasksByChatSession :many
 -- Both bindings share this session id: issue tasks carry issue_chat_session_id
@@ -2589,25 +2614,39 @@ WHERE cs.issue_id = $1 AND i.workspace_id = $2;
 -- chat_session_id with a NULL issue_id (CreateChatTask).
 SELECT * FROM agent_task_queue
 WHERE (issue_chat_session_id = $1 OR chat_session_id = $1)
+  AND task_kind = 'turn'
   AND status IN ('queued', 'dispatched', 'running', 'waiting_local_directory', 'deferred')
 ORDER BY created_at;
 
 -- name: MirrorCommentToChatSession :one
--- Mirror an ordinary issue comment (human or agent reply) into the bound chat
--- session transcript. System / status-change comments are excluded, and the
--- unique chat_message.comment_id index makes repeated calls idempotent.
+-- Mirror an ordinary issue comment (human or agent reply) into the conversation
+-- bound to its run when `session_id` is given, otherwise into the most recently
+-- active conversation bound to the issue. System / status-change comments are
+-- excluded. An explicit target may relocate an earlier mirror that landed in
+-- another run's session before this run minted its own; the unique
+-- chat_message.comment_id index enforces one mirror per comment.
 INSERT INTO chat_message (
     chat_session_id, role, content, comment_id, id
 )
-SELECT cs.id,
+SELECT target.id,
        CASE WHEN c.author_type = 'agent' THEN 'assistant' ELSE 'user' END,
        c.content,
        c.id,
        COALESCE(sqlc.narg('message_id')::uuid, gen_random_uuid())
 FROM comment c
 JOIN issue i ON i.id = c.issue_id
-JOIN chat_session cs ON cs.issue_id = i.id AND cs.workspace_id = i.workspace_id
+JOIN LATERAL (
+    SELECT cs.id
+    FROM chat_session cs
+    WHERE cs.issue_id = i.id AND cs.workspace_id = i.workspace_id
+      AND (sqlc.narg('session_id')::uuid IS NULL OR cs.id = sqlc.narg('session_id')::uuid)
+    ORDER BY (cs.id = sqlc.narg('session_id')::uuid) DESC,
+             cs.updated_at DESC, cs.created_at DESC
+    LIMIT 1
+) target ON TRUE
 WHERE c.id = sqlc.arg('comment_id')::uuid
   AND c.type = 'comment'
-  AND NOT EXISTS (SELECT 1 FROM chat_message m WHERE m.comment_id = c.id)
+ON CONFLICT (comment_id) WHERE comment_id IS NOT NULL DO UPDATE
+SET chat_session_id = EXCLUDED.chat_session_id
+WHERE sqlc.narg('session_id')::uuid IS NOT NULL
 RETURNING *;

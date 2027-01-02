@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
@@ -9,6 +9,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Eye,
+  EyeOff,
+  Filter,
+  GitBranch,
   Link2,
   Monitor,
   Pencil,
@@ -18,6 +22,15 @@ import {
 import { PinToggleIcon } from "@multica/ui/components/common/toggle-icons";
 import { cn } from "@multica/ui/lib/utils";
 import { Spinner } from "@multica/ui/components/ui/spinner";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@multica/ui/components/ui/dropdown-menu";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { toast } from "sonner";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -27,8 +40,10 @@ import { api } from "@multica/core/api";
 import {
   pendingChatTasksOptions,
   chatKeys,
+  chatThreadTreeOptions,
   myChatWakeupsOptions,
   sortChatSessions,
+  threadSessionFromTreeRow,
 } from "@multica/core/chat/queries";
 import {
   useDeleteChatSession,
@@ -37,9 +52,11 @@ import {
   useUpdateChatSession,
 } from "@multica/core/chat/mutations";
 import { useChatStore } from "@multica/core/chat";
+import { useThreadTreeStore, type TaskSessionFilter } from "@multica/core/chat/thread-tree-store";
+import type { ChatThreadTreeRun, ChatThreadTreeThread } from "@multica/core/api/schemas";
 import type { Agent, ChatSession, PendingChatTasksResponse } from "@multica/core/types";
 import { isIssueSession } from "../lib/issue-session";
-import { IssueSessionTag } from "./issue-session-tag";
+import { PanelDisclosure } from "../../layout/panel-nav";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import {
@@ -81,6 +98,136 @@ function toPreview(content: string): string {
     .replace(/[#*`>~]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+type SessionTreeNode = {
+  kind: "session";
+  key: string;
+  session: ChatSession;
+  run?: ChatThreadTreeRun;
+  threads: ChatThreadTreeThread[];
+};
+
+type IssueTreeNode = {
+  kind: "issue";
+  key: string;
+  issueId: string;
+  issueTitle: string;
+  issueNumber: number;
+  runs: SessionTreeNode[];
+};
+
+type ChatTreeNode = SessionTreeNode | IssueTreeNode;
+
+const EMPTY_RUNS: ChatThreadTreeRun[] = [];
+const EMPTY_THREADS: ChatThreadTreeThread[] = [];
+const ACTIVE_RUN_STATUSES = new Set([
+  "queued",
+  "dispatched",
+  "running",
+  "waiting_local_directory",
+  "deferred",
+]);
+
+type SidebarSection = "chat" | "tasks";
+
+function isActiveThread(thread: ChatThreadTreeThread): boolean {
+  return thread.status === "running" || thread.status === "queued";
+}
+
+function threadActivityTime(thread: ChatThreadTreeThread): string {
+  return thread.updated_at || thread.created_at;
+}
+
+function isArchivedRow(
+  session: ChatSession,
+  section: SidebarSection,
+  chatView: "history" | "archived",
+  taskFilter: TaskSessionFilter,
+): boolean {
+  if (section === "chat") return chatView === "archived";
+  return (
+    taskFilter === "archived" ||
+    (taskFilter === "all" && session.status === "archived")
+  );
+}
+
+/** Section-level four-state filter for issue-linked run sessions. */
+function matchesTaskFilter(
+  session: ChatSession,
+  run: ChatThreadTreeRun | undefined,
+  threads: ChatThreadTreeThread[],
+  filter: TaskSessionFilter,
+  isInFlight: boolean,
+): boolean {
+  const archived = session.status === "archived";
+  if (filter === "all") return true;
+  if (filter === "active") return !archived;
+  if (filter === "archived") return archived;
+  return (
+    !archived &&
+    (ACTIVE_RUN_STATUSES.has(run?.run_status ?? "") ||
+      isInFlight ||
+      threads.some(isActiveThread))
+  );
+}
+
+/**
+ * Organize task sessions into issue -> run session -> subagent thread nodes.
+ * Predicates select the active/archived/running slice; empty issue groups are
+ * omitted so the list never shows a task with no matching sessions.
+ */
+function buildChatTree(
+  sessions: ChatSession[],
+  runs: ChatThreadTreeRun[],
+  threads: ChatThreadTreeThread[],
+  includeSession: (session: ChatSession, run: ChatThreadTreeRun | undefined) => boolean,
+  includeThread: (thread: ChatThreadTreeThread) => boolean,
+): ChatTreeNode[] {
+  const runBySessionId = new Map(runs.map((run) => [run.session_id, run]));
+  const threadsByParent = new Map<string, ChatThreadTreeThread[]>();
+  for (const thread of threads) {
+    if (!includeThread(thread)) continue;
+    const list = threadsByParent.get(thread.parent_task_id);
+    if (list) list.push(thread);
+    else threadsByParent.set(thread.parent_task_id, [thread]);
+  }
+  for (const list of threadsByParent.values()) {
+    list.sort((a, b) => threadActivityTime(b).localeCompare(threadActivityTime(a)));
+  }
+
+  const issues = new Map<string, IssueTreeNode>();
+  const nodes: ChatTreeNode[] = [];
+  for (const session of sessions) {
+    const run = runBySessionId.get(session.id);
+    if (!includeSession(session, run)) continue;
+    const node: SessionTreeNode = {
+      kind: "session",
+      key: `s:${session.id}`,
+      session,
+      run,
+      threads: run ? threadsByParent.get(run.run_task_id) ?? [] : [],
+    };
+    if (!run?.issue_id) {
+      nodes.push(node);
+      continue;
+    }
+    let group = issues.get(run.issue_id);
+    if (!group) {
+      group = {
+        kind: "issue",
+        key: `i:${run.issue_id}`,
+        issueId: run.issue_id,
+        issueTitle: run.issue_title,
+        issueNumber: run.issue_number,
+        runs: [],
+      };
+      issues.set(run.issue_id, group);
+      nodes.push(group);
+    }
+    group.runs.push(node);
+  }
+  return nodes;
 }
 
 /**
@@ -139,27 +286,52 @@ export function ChatThreadList({
   const openInDesktop = navigation?.openInDesktop;
   const getShareableUrl = navigation?.getShareableUrl;
   const agentById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
+  const { data: threadTree } = useQuery(chatThreadTreeOptions(wsId));
 
-  // Split the flat cache locally: active chats fill the default history view,
-  // archived chats fill the "Archived" view. Both sorted pinned-first (then by
-  // activity) so the list stays ordered even after an optimistic pin/archive or
-  // a WS patch mutates the flat cache in place.
-  const historySessions = useMemo(
-    () => sortChatSessions(sessions.filter((s) => s.status !== "archived")),
-    [sessions],
+  // Split the flat cache by whether the session belongs to an issue run, then
+  // by status/view. Sorting stays pinned-first (then by activity) so the list
+  // keeps its order even after an optimistic pin/archive or a WS patch mutates
+  // the flat cache in place.
+  const runs = threadTree?.runs ?? EMPTY_RUNS;
+  const threads = threadTree?.threads ?? EMPTY_THREADS;
+  const runBySessionId = useMemo(() => new Map(runs.map((r) => [r.session_id, r])), [runs]);
+  const threadsByParent = useMemo(() => {
+    const map = new Map<string, ChatThreadTreeThread[]>();
+    for (const thread of threads) {
+      const list = map.get(thread.parent_task_id);
+      if (list) list.push(thread);
+      else map.set(thread.parent_task_id, [thread]);
+    }
+    return map;
+  }, [threads]);
+  const isTaskSession = (session: ChatSession) =>
+    isIssueSession(session) || runBySessionId.has(session.id);
+  const chatSessions = useMemo(
+    () => sortChatSessions(sessions.filter((s) => !isTaskSession(s))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runBySessionId tracks threadTree.runs
+    [sessions, runBySessionId],
   );
-  const archivedSessions = useMemo(
-    () => sortChatSessions(sessions.filter((s) => s.status === "archived")),
-    [sessions],
+  const taskSessions = useMemo(
+    () => sortChatSessions(sessions.filter(isTaskSession)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runBySessionId tracks threadTree.runs
+    [sessions, runBySessionId],
+  );
+  const chatHistorySessions = useMemo(
+    () => chatSessions.filter((s) => s.status !== "archived"),
+    [chatSessions],
+  );
+  const chatArchivedSessions = useMemo(
+    () => chatSessions.filter((s) => s.status === "archived"),
+    [chatSessions],
   );
 
-  // Which view is showing. Falls back to history when the archived list drains
-  // (last chat unarchived / deleted) so we never strand the user on an empty
-  // archive.
+  // Which chat-section view is showing. Falls back to history when the
+  // archived chat list drains (last chat unarchived / deleted) so we never
+  // strand the user on an empty archive.
   const [view, setView] = useState<"history" | "archived">("history");
   useEffect(() => {
-    if (view === "archived" && archivedSessions.length === 0) setView("history");
-  }, [view, archivedSessions.length]);
+    if (view === "archived" && chatArchivedSessions.length === 0) setView("history");
+  }, [view, chatArchivedSessions.length]);
 
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [confirmingStopId, setConfirmingStopId] = useState<string | null>(null);
@@ -180,6 +352,18 @@ export function ChatThreadList({
 
   const { data: pending } = useQuery(pendingChatTasksOptions(wsId));
   const { data: myWakeups } = useQuery(myChatWakeupsOptions(wsId));
+  const collapsed = useThreadTreeStore((s) => s.collapsed);
+  const showAll = useThreadTreeStore((s) => s.showAll);
+  const issueCollapsed = useThreadTreeStore((s) => s.issueCollapsed);
+  const chatSectionCollapsed = useThreadTreeStore((s) => s.chatSectionCollapsed);
+  const taskSectionCollapsed = useThreadTreeStore((s) => s.taskSectionCollapsed);
+  const taskFilter = useThreadTreeStore((s) => s.taskSessionFilter);
+  const toggleCollapsed = useThreadTreeStore((s) => s.toggleCollapsed);
+  const toggleShowAll = useThreadTreeStore((s) => s.toggleShowAll);
+  const toggleIssueCollapsed = useThreadTreeStore((s) => s.toggleIssueCollapsed);
+  const toggleChatSection = useThreadTreeStore((s) => s.toggleChatSection);
+  const toggleTaskSection = useThreadTreeStore((s) => s.toggleTaskSection);
+  const setTaskSessionFilter = useThreadTreeStore((s) => s.setTaskSessionFilter);
   const waitingSessionIds = useMemo(
     () => new Set((myWakeups ?? []).filter((w) => w.status === "active").map((w) => w.chat_session_id)),
     [myWakeups],
@@ -248,10 +432,12 @@ export function ChatThreadList({
 
   // One list drives every action surface — the compact menu without hover,
   // the hover strip with it, and the right-click menu — so they cannot drift.
-  // The archived view is the only place hard-delete lives; the history view
-  // offers the reversible archive instead.
-  const rowActionsFor = (session: ChatSession): RowActionItem[] =>
-    view === "archived"
+  // Archived rows expose unarchive + delete; unarchived rows expose pin +
+  // stop/archive. The chat section's footer "Archived" entry is the only place
+  // archived *chat* sessions live; task archived sessions are reached through
+  // the section filter menu.
+  const rowActionsFor = (session: ChatSession, section: SidebarSection): RowActionItem[] =>
+    isArchivedRow(session, section, view, taskFilter)
       ? [
           {
             key: "unarchive",
@@ -296,8 +482,8 @@ export function ChatThreadList({
 
   // Menu-only entries: the touch and right-click menus have room for them,
   // the hover strip keeps its two quick actions.
-  const menuActionsFor = (session: ChatSession): RowActionItem[] => {
-    if (view === "archived") return [];
+  const menuActionsFor = (session: ChatSession, section: SidebarSection): RowActionItem[] => {
+    if (isArchivedRow(session, section, view, taskFilter)) return [];
     const href = sessionHref(session.id);
     return [
       ...(isIssueSession(session)
@@ -344,7 +530,9 @@ export function ChatThreadList({
     updateSession.mutate({ sessionId: session.id, title });
   };
 
-  const renderRow = (session: ChatSession) => {
+  const renderSessionRow = (node: SessionTreeNode, section: SidebarSection) => {
+    const session = node.session;
+    const archivedRow = isArchivedRow(session, section, view, taskFilter);
     const isCurrent = session.id === activeSessionId;
     const agent = agentById.get(session.agent_id) ?? null;
     const agentName = agent?.name.trim() || null;
@@ -438,10 +626,76 @@ export function ChatThreadList({
       previewNode = <span className="block truncate text-muted-foreground">{t(($) => $.list.no_messages)}</span>;
     }
 
-    const rowActions = rowActionsFor(session);
-    const menuActions = menuActionsFor(session);
+    const rowActions = rowActionsFor(session, section);
+    const menuActions = menuActionsFor(session, section);
+
+    const filteredThreads =
+      section === "tasks" && taskFilter === "running"
+        ? node.threads.filter(isActiveThread)
+        : node.threads;
+    const visibleThreads = showAll[session.id]
+      ? filteredThreads
+      : filteredThreads.filter(isActiveThread);
+    const threadRows = visibleThreads.map((thread) => {
+      const threadSession = threadSessionFromTreeRow(thread, wsId ?? "");
+      const isThreadCurrent = thread.chat_session_id === activeSessionId;
+      const threadUnread = isThreadCurrent ? 0 : thread.unread_count;
+      return (
+        <button
+          key={thread.chat_session_id}
+          type="button"
+          data-chat-thread-row={thread.chat_session_id}
+          aria-current={isThreadCurrent ? "true" : undefined}
+          onPointerEnter={() => onPrefetchSession?.(thread.chat_session_id)}
+          onFocus={() => onPrefetchSession?.(thread.chat_session_id)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectSession(threadSession);
+          }}
+          className={cn(
+            "flex h-9 min-w-0 items-center gap-2 rounded-md px-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+            isThreadCurrent ? "bg-accent" : "hover:bg-accent/50",
+          )}
+        >
+          <GitBranch aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-caption",
+              threadUnread > 0 ? "font-semibold text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {thread.title || t(($) => $.window.untitled)}
+          </span>
+          {isActiveThread(thread) && (
+            <span className="shrink-0 text-success">
+              {thread.status === "running" ? (
+                <Spinner aria-hidden className="size-3" />
+              ) : (
+                <Clock aria-hidden className="size-3" />
+              )}
+            </span>
+          )}
+          {threadUnread > 0 && (
+            <span
+              aria-label={t(($) => $.session_history.row_subtitle.new_reply)}
+              className={
+                v1Enabled
+                  ? V1_UNREAD_BADGE_CLASS
+                  : "inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[oklch(0.62_0.14_18)] px-1 text-micro font-semibold text-white"
+              }
+            >
+              {threadUnread > 99 ? "99+" : threadUnread}
+            </span>
+          )}
+          <span className="shrink-0 text-micro text-muted-foreground">
+            {formatChatTime(threadActivityTime(thread), locale)}
+          </span>
+        </button>
+      );
+    });
 
     return (
+      <Fragment key={session.id}>
       <div
         key={session.id}
         data-chat-thread-row={session.id}
@@ -512,12 +766,6 @@ export function ChatThreadList({
         <div className="min-w-0 flex-1">
           {/* Line 1: name + time (time stays put; hover actions overlay below) */}
           <div className="flex items-center gap-1.5">
-            {isIssueSession(session) && (
-              <DeferredTooltip
-                content={t(($) => $.list.issue_session)}
-                trigger={<IssueSessionTag />}
-              />
-            )}
             {session.pinned && (
               <PinToggleIcon
                 pinned
@@ -546,7 +794,7 @@ export function ChatThreadList({
                 // The two clicks that precede dblclick still select the row;
                 // stopPropagation here only keeps the dblclick itself local.
                 onDoubleClick={
-                  view === "archived" || isConfirmingAction || isIssueSession(session)
+                  view === "archived" || archivedRow || isConfirmingAction || isIssueSession(session)
                     ? undefined
                     : (e) => {
                         e.preventDefault();
@@ -557,6 +805,81 @@ export function ChatThreadList({
                 className={cn("min-w-0 flex-1 truncate text-body", unread > 0 ? "font-semibold text-foreground" : "font-medium")}
               >
                 {titleText}
+              </span>
+            )}
+            {filteredThreads.length > 0 && (
+              <span
+                className="inline-flex shrink-0 items-center gap-0.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <DeferredTooltip
+                  content={t(($) => $.list.subagent_threads_count, { count: filteredThreads.length })}
+                  trigger={
+                    <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-micro tabular-nums text-muted-foreground">
+                      {filteredThreads.length}
+                    </span>
+                  }
+                />
+                <DeferredTooltip
+                  content={
+                    showAll[session.id]
+                      ? t(($) => $.list.show_active_threads)
+                      : t(($) => $.list.show_all_threads)
+                  }
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label={
+                        showAll[session.id]
+                          ? t(($) => $.list.show_active_threads)
+                          : t(($) => $.list.show_all_threads)
+                      }
+                      aria-pressed={Boolean(showAll[session.id])}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleShowAll(session.id);
+                      }}
+                      className="inline-flex size-5 shrink-0 items-center justify-center rounded-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      {showAll[session.id] ? (
+                        <EyeOff className="size-3" aria-hidden="true" />
+                      ) : (
+                        <Eye className="size-3" aria-hidden="true" />
+                      )}
+                    </button>
+                  }
+                />
+                <DeferredTooltip
+                  content={
+                    collapsed[session.id]
+                      ? t(($) => $.list.expand_threads)
+                      : t(($) => $.list.collapse_threads)
+                  }
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label={
+                        collapsed[session.id]
+                          ? t(($) => $.list.expand_threads)
+                          : t(($) => $.list.collapse_threads)
+                      }
+                      aria-expanded={!collapsed[session.id]}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleCollapsed(session.id);
+                      }}
+                      className="inline-flex size-5 shrink-0 items-center justify-center rounded-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    >
+                      <ChevronRight
+                        aria-hidden="true"
+                        className={cn(
+                          "size-3 transition-[rotate] duration-200 ease-ui-out motion-reduce:transition-none",
+                          !collapsed[session.id] && "rotate-90",
+                        )}
+                      />
+                    </button>
+                  }
+                />
               </span>
             )}
             <span className="ml-auto shrink-0 text-micro text-muted-foreground">{timeText}</span>
@@ -652,12 +975,22 @@ export function ChatThreadList({
           </div>
         )}
       </div>
+      {filteredThreads.length > 0 && (
+        <PanelDisclosure open={!collapsed[session.id]}>
+          <div className="ml-5 flex flex-col gap-0.5 border-l border-border/70 pl-2">
+            {threadRows}
+          </div>
+        </PanelDisclosure>
+      )}
+      </Fragment>
     );
   };
 
   const contextMenuSession = contextMenu.sessionId
     ? sessions.find((s) => s.id === contextMenu.sessionId)
     : undefined;
+  const contextMenuSection: SidebarSection =
+    contextMenuSession && isTaskSession(contextMenuSession) ? "tasks" : "chat";
   const rowContextMenu = (
     <RowActionsPointMenu
       menu={contextMenuSession ? contextMenu : CLOSED_ROW_MENU}
@@ -666,43 +999,93 @@ export function ChatThreadList({
       }}
       groups={
         contextMenuSession
-          ? [rowActionsFor(contextMenuSession), menuActionsFor(contextMenuSession)]
+          ? [rowActionsFor(contextMenuSession, contextMenuSection), menuActionsFor(contextMenuSession, contextMenuSection)]
           : []
       }
     />
   );
 
-  // Archived view: a back header, then the archived rows. Delete lives only
-  // here (via each row's hover actions).
-  if (view === "archived") {
+  const chatNodes = useMemo<SessionTreeNode[]>(
+    () =>
+      (view === "archived" ? chatArchivedSessions : chatHistorySessions).map((session) => ({
+        kind: "session",
+        key: `s:${session.id}`,
+        session,
+        threads: [],
+      })),
+    [view, chatArchivedSessions, chatHistorySessions],
+  );
+
+  const taskTree = useMemo(
+    () =>
+      buildChatTree(
+        taskSessions,
+        runs,
+        threads,
+        (session, run) =>
+          matchesTaskFilter(
+            session,
+            run,
+            run ? threadsByParent.get(run.run_task_id) ?? [] : [],
+            taskFilter,
+            pendingTaskBySessionId.has(session.id),
+          ),
+        (thread) => {
+          if (taskFilter === "running") return isActiveThread(thread);
+          if (taskFilter === "archived") return thread.session_status === "archived";
+          if (taskFilter === "all") return true;
+          return thread.session_status !== "archived";
+        },
+      ),
+    [taskSessions, runs, threads, threadsByParent, taskFilter, pendingTaskBySessionId],
+  );
+  const taskSessionCount = taskTree.reduce(
+    (count, node) => count + (node.kind === "issue" ? node.runs.length : 1),
+    0,
+  );
+
+  const renderTreeNode = (node: ChatTreeNode, section: SidebarSection) => {
+    if (node.kind === "session") return renderSessionRow(node, section);
+    const isCollapsed = Boolean(issueCollapsed[node.issueId]);
     return (
-      <div className="flex h-full min-h-0 flex-col">
+      <div key={node.key}>
         <button
           type="button"
-          onClick={() => setView("history")}
-          className="flex w-full shrink-0 items-center gap-1.5 rounded-md px-2 py-2 text-left text-caption font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+          aria-expanded={!isCollapsed}
+          onClick={() => toggleIssueCollapsed(node.issueId)}
+          className="flex h-9 w-full items-center gap-1.5 rounded-md px-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring"
         >
-          <ChevronLeft className="size-4 shrink-0" />
-          <span className="truncate">{t(($) => $.list.archived_title)}</span>
-          <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
-            {archivedSessions.length}
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-[rotate] duration-200 ease-ui-out motion-reduce:transition-none",
+              !isCollapsed && "rotate-90",
+            )}
+          />
+          <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          {node.issueNumber > 0 && (
+            <span className="shrink-0 text-micro font-semibold tabular-nums text-muted-foreground">
+              #{node.issueNumber}
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate text-caption font-medium text-muted-foreground">
+            {node.issueTitle || t(($) => $.list.issue_session)}
+          </span>
+          <span className="shrink-0 tabular-nums text-micro text-muted-foreground">
+            {node.runs.length}
           </span>
         </button>
-        <div className="min-h-0 flex-1">
-          <SessionHistoryList
-            key="archived"
-            sessions={archivedSessions}
-            renderRow={renderRow}
-            animateExit
-          />
-        </div>
-        {rowContextMenu}
+        <PanelDisclosure open={!isCollapsed}>
+          <div className="ml-3 flex flex-col gap-0.5 border-l border-border/70 pl-1.5">
+            {node.runs.map((run) => renderSessionRow(run, section))}
+          </div>
+        </PanelDisclosure>
       </div>
     );
-  }
+  };
 
-  // History (default) view: active rows + a footer entry into the archive.
-  const archivedEntry = archivedSessions.length > 0 && (
+  // History (default) view: active chat rows + a footer entry into the archive.
+  const archivedEntry = chatArchivedSessions.length > 0 && (
     <button
       type="button"
       onClick={() => setView("archived")}
@@ -712,33 +1095,199 @@ export function ChatThreadList({
         <Archive className="size-4" />
       </span>
       <span className="min-w-0 flex-1 truncate font-medium">{t(($) => $.list.archived_title)}</span>
-      <span className="shrink-0 tabular-nums text-muted-foreground">{archivedSessions.length}</span>
+      <span className="shrink-0 tabular-nums text-muted-foreground">{chatArchivedSessions.length}</span>
       <ChevronRight className="size-4 shrink-0 text-faint-foreground" />
     </button>
   );
 
-  if (historySessions.length === 0) {
-    return (
-      <>
+  // Archived chat view: a back header, then archived chat rows. Delete lives
+  // only here (via each row's hover actions). Task archived sessions are
+  // reached through the task section's filter menu instead.
+  const chatList = view === "archived" ? (
+    <div className="flex h-full min-h-0 flex-col">
+      <button
+        type="button"
+        onClick={() => setView("history")}
+        className="flex w-full shrink-0 items-center gap-1.5 rounded-md px-2 py-2 text-left text-caption font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        <ChevronLeft className="size-4 shrink-0" />
+        <span className="truncate">{t(($) => $.list.archived_title)}</span>
+        <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">
+          {chatArchivedSessions.length}
+        </span>
+      </button>
+      <div className="min-h-0 flex-1">
+        <SessionHistoryList
+          key="archived"
+          sessions={chatNodes}
+          itemKey={(node) => node.key}
+          renderRow={(node) => renderTreeNode(node, "chat")}
+          animateExit
+        />
+      </div>
+    </div>
+  ) : (
+    <>
+      {chatHistorySessions.length === 0 && (
         <div className="px-3 py-1.5 text-caption text-muted-foreground">
           {t(($) => $.window.no_previous)}
         </div>
-        {archivedEntry}
-      </>
-    );
-  }
+      )}
+      {chatHistorySessions.length > 0 && (
+        <SessionHistoryList
+          key="history"
+          sessions={chatNodes}
+          itemKey={(node) => node.key}
+          renderRow={(node) => renderTreeNode(node, "chat")}
+          footer={archivedEntry}
+          animateExit
+        />
+      )}
+      {chatHistorySessions.length === 0 && archivedEntry}
+    </>
+  );
+
+  const filterOptions: { value: TaskSessionFilter; label: string }[] = [
+    { value: "active", label: t(($) => $.list.filter_active) },
+    { value: "all", label: t(($) => $.list.filter_all) },
+    { value: "running", label: t(($) => $.list.filter_running) },
+    { value: "archived", label: t(($) => $.list.filter_archived) },
+  ];
+  const filterMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type="button"
+            aria-label={t(($) => $.list.filter_task_sessions)}
+            className={cn(
+              "inline-flex size-6 shrink-0 items-center justify-center rounded-xs text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
+              taskFilter !== "active" && "bg-accent text-brand",
+            )}
+          />
+        }
+      >
+        <Filter className="size-3.5" aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={4}>
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t(($) => $.list.filter_title)}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={taskFilter}
+            onValueChange={(value) => setTaskSessionFilter(value as TaskSessionFilter)}
+          >
+            {filterOptions.map((option) => (
+              <DropdownMenuRadioItem key={option.value} value={option.value}>
+                {option.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const sectionHeader = (
+    section: SidebarSection,
+    label: string,
+    count: number,
+    collapsed: boolean,
+    onToggle: () => void,
+    extra?: React.ReactNode,
+  ) => (
+    <div
+      className={cn(
+        "flex h-9 shrink-0 items-center gap-1 rounded-md bg-muted/40 px-1.5",
+        !collapsed && "border-b border-border/70",
+      )}
+    >
+      <button
+        type="button"
+        aria-expanded={!collapsed}
+        aria-label={
+          collapsed
+            ? section === "chat"
+              ? t(($) => $.list.expand_chat_section)
+              : t(($) => $.list.expand_task_section)
+            : section === "chat"
+              ? t(($) => $.list.collapse_chat_section)
+              : t(($) => $.list.collapse_task_section)
+        }
+        onClick={onToggle}
+        className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xs text-left outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-[rotate] duration-200 ease-ui-out motion-reduce:transition-none",
+            !collapsed && "rotate-90",
+          )}
+        />
+        <span className="truncate text-caption font-semibold text-muted-foreground">{label}</span>
+        <span className="shrink-0 tabular-nums text-micro text-muted-foreground">{count}</span>
+      </button>
+      {extra}
+    </div>
+  );
 
   return (
-    <>
-      <SessionHistoryList
-        key="history"
-        sessions={historySessions}
-        renderRow={renderRow}
-        footer={archivedEntry}
-        animateExit
-      />
+    <div className="flex h-full min-h-0 flex-col gap-1.5">
+      <section
+        data-chat-section="chat"
+        className={cn(
+          "flex min-h-0 flex-col overflow-hidden rounded-lg border border-border/70",
+          chatSectionCollapsed
+            ? "shrink-0"
+            : taskSectionCollapsed
+              ? "flex-1"
+              : "flex-[0_1_auto] max-h-[40%]",
+        )}
+      >
+        {sectionHeader(
+          "chat",
+          t(($) => $.list.chat_sessions),
+          view === "archived" ? chatArchivedSessions.length : chatHistorySessions.length,
+          chatSectionCollapsed,
+          toggleChatSection,
+        )}
+        {!chatSectionCollapsed && <div className="min-h-0 flex-1 px-1 py-1">{chatList}</div>}
+      </section>
+
+      <section
+        data-chat-section="tasks"
+        className={cn(
+          "flex min-h-0 flex-col overflow-hidden rounded-lg border border-border/70",
+          taskSectionCollapsed ? "shrink-0" : "flex-1",
+        )}
+      >
+        {sectionHeader(
+          "tasks",
+          t(($) => $.list.task_sessions),
+          taskSessionCount,
+          taskSectionCollapsed,
+          toggleTaskSection,
+          filterMenu,
+        )}
+        {!taskSectionCollapsed && (
+          <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1 py-1">
+            {taskTree.length > 0 ? (
+              <SessionHistoryList
+                key={`tasks-${taskFilter}`}
+                sessions={taskTree}
+                itemKey={(node) => node.key}
+                renderRow={(node) => renderTreeNode(node, "tasks")}
+                animateExit
+              />
+            ) : (
+              <div className="px-3 py-4 text-center text-caption text-muted-foreground">
+                {t(($) => $.list.no_task_sessions)}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
       {rowContextMenu}
-    </>
+    </div>
   );
 }
 

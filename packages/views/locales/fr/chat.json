@@ -376,7 +376,25 @@
     "wakeup_preview": "Revenu faire le point",
     "wakeup_active": "Attend pour faire le point",
     "stopped": "Réponse arrêtée",
-    "failed_reason": "Échec de la réponse · {{reason}}"
+    "failed_reason": "Échec de la réponse · {{reason}}",
+    "subagent_threads_count": "{{count}} fils de sous-agent",
+    "show_all_threads": "Afficher tous les fils de sous-agent",
+    "show_active_threads": "Afficher uniquement les fils de sous-agent en cours",
+    "expand_threads": "Déplier les fils de sous-agent",
+    "collapse_threads": "Replier les fils de sous-agent",
+    "chat_sessions": "Conversations",
+    "task_sessions": "Sessions de tâches",
+    "filter_title": "Filtre des sessions",
+    "filter_active": "Non archivées",
+    "filter_all": "Toutes",
+    "filter_running": "En cours",
+    "filter_archived": "Archivées",
+    "filter_task_sessions": "Filtrer les sessions de tâches",
+    "no_task_sessions": "Aucune session de tâches pour ce filtre",
+    "collapse_chat_section": "Réduire les conversations",
+    "expand_chat_section": "Développer les conversations",
+    "collapse_task_section": "Réduire les sessions de tâches",
+    "expand_task_section": "Développer les sessions de tâches"
   },
   "header": {
     "model_switch_failed": "Impossible de changer de modèle",
@@ -468,5 +486,9 @@
     "used": "{{tokens}} tokens utilisés",
     "window": "Fenêtre ≈ {{window}} tokens",
     "aria": "Contexte rempli à {{percent}}%"
+  },
+  "run_transcript": {
+    "title": "Transcript de l'exécution",
+    "live": "En cours"
   }
 }

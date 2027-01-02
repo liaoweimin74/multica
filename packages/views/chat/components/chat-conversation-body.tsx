@@ -25,6 +25,7 @@ import {
 } from "./chat-message-list";
 import { ChatWindowMessages } from "./chat-window-messages";
 import { CollapsibleSlot } from "./collapsible-slot";
+import { RunSessionTranscript } from "./run-session-transcript";
 import type { InlineChatQueueProps } from "./chat-inline-queue";
 import { NoAgentBanner } from "./no-agent-banner";
 import { OfflineBanner } from "./offline-banner";
@@ -404,6 +405,9 @@ export function ChatConversationBody({
     <ChatQuoteContext value={quote}>
     <ImageReplyContext value={imageReplyValue}>
       <div ref={stageRef} className="relative flex min-h-0 flex-1 flex-col">
+        {/* Above every list/skeleton/empty branch: a run session opened mid-run
+            has no chat messages yet, so the live transcript is all there is. */}
+        <RunSessionTranscript sessionId={sessionId} />
         {unmountMessagesWhenInactive ? (
           <AnimatePresence initial={false}>
             {isActive && (

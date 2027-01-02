@@ -4095,6 +4095,28 @@ func (c *codexClient) handleEvent(msg map[string]any) {
 }
 
 func (c *codexClient) handleRawNotification(method string, params map[string]any) {
+	// Report subagent thread activity before the other-thread guard below:
+	// Codex multiplexes spawned subagent threads onto the same stdio pipe,
+	// and their turn lifecycle is exactly what the chat tree needs to show.
+	if c.cfg.OnAgentThread != nil {
+		rootThreadID := c.getThreadID()
+		if ev, ok := codexAgentThreadStarted(method, params, rootThreadID); ok {
+			c.cfg.OnAgentThread(ev)
+		} else if method == "turn/completed" {
+			if threadID, _ := params["threadId"].(string); threadID != "" && threadID != rootThreadID {
+				status := extractNestedString(params, "turn", "status")
+				if status == "failed" || status == "cancelled" || status == "canceled" {
+					c.cfg.OnAgentThread(AgentThreadEvent{
+						Kind: AgentThreadFinished, ThreadID: threadID, Status: "failed", Error: status,
+					})
+				} else {
+					c.cfg.OnAgentThread(AgentThreadEvent{
+						Kind: AgentThreadFinished, ThreadID: threadID, Status: "completed",
+					})
+				}
+			}
+		}
+	}
 	// Ignore notifications from threads other than the one we are tracking.
 	// Codex multiplexes subagent threads (e.g. memory consolidation) on the
 	// same stdio pipe; only our thread should drive turn lifecycle and output.
