@@ -17,12 +17,15 @@ const data = vi.hoisted(() => ({
   desktop: false,
   pathname: "/acme/issues",
   isGuest: false,
+  memberLoading: false,
   queries: [] as Array<{ queryKey?: readonly unknown[]; enabled?: boolean }>,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey?: readonly unknown[] }) => {
+  useQuery: (options: { queryKey?: readonly unknown[]; enabled?: boolean }) => {
     data.queries.push(options);
+    // A disabled query yields no data, like the real client.
+    if (options?.enabled === false) return { data: undefined, isLoading: false, isError: false };
     return options?.queryKey?.[0] === "surface"
       ? { data: data.launch, isPending: false, isError: data.launch === null }
       : { data: data.installed, isLoading: false, isError: false };
@@ -38,7 +41,17 @@ vi.mock("@multica/core/paths", () => ({
   pluginPagePath: (slug: string, key: string, surface: string) =>
     `/${slug}/plugins/${key}/${surface}`,
 }));
-vi.mock("@multica/core/permissions", () => ({ useIsGuest: () => data.isGuest }));
+vi.mock("@multica/core/permissions", () => ({
+  useCurrentMember: () => ({
+    userId: "u-1",
+    role: data.isGuest ? "guest" : "member",
+    member: null,
+    isLoading: data.memberLoading,
+    isError: false,
+    isFetching: false,
+    refetch: async () => null,
+  }),
+}));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => data.flagEnabled }));
 vi.mock("../platform/local-directory", () => ({ isDesktopShell: () => data.desktop }));
 vi.mock("../navigation", () => ({
@@ -124,6 +137,7 @@ describe("PluginPageSidebarSection", () => {
     data.desktop = false;
     data.pathname = "/acme/issues";
     data.isGuest = false;
+    data.memberLoading = false;
     data.queries.length = 0;
   });
 
@@ -178,6 +192,26 @@ describe("PluginPageSidebarSection", () => {
     );
     expect(installationsQueries.length).toBeGreaterThan(0);
     expect(installationsQueries.every((call) => call.enabled === false)).toBe(true);
+  });
+
+  it("waits for the membership to settle before fetching, then fetches once it is known", () => {
+    data.installed.plugins = [installation()];
+    data.memberLoading = true;
+    const pending = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    expect(pending.container).toBeEmptyDOMElement();
+    const whileLoading = data.queries.filter((call) => call.queryKey?.[0] === "plugins");
+    expect(whileLoading.length).toBeGreaterThan(0);
+    expect(whileLoading.every((call) => call.enabled === false)).toBe(true);
+    pending.unmount();
+
+    // Settled as a non-guest: the query is no longer held back.
+    data.queries.length = 0;
+    data.memberLoading = false;
+    render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    const afterSettle = data.queries.filter((call) => call.queryKey?.[0] === "plugins");
+    expect(afterSettle.length).toBeGreaterThan(0);
+    expect(afterSettle.every((call) => call.enabled === true)).toBe(true);
+    expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   });
 });
 
