@@ -16,13 +16,17 @@ const data = vi.hoisted(() => ({
   flagEnabled: true,
   desktop: false,
   pathname: "/acme/issues",
+  isGuest: false,
+  queries: [] as Array<{ queryKey?: readonly unknown[]; enabled?: boolean }>,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey?: readonly unknown[] }) =>
-    options?.queryKey?.[0] === "surface"
+  useQuery: (options: { queryKey?: readonly unknown[] }) => {
+    data.queries.push(options);
+    return options?.queryKey?.[0] === "surface"
       ? { data: data.launch, isPending: false, isError: data.launch === null }
-      : { data: data.installed, isLoading: false, isError: false },
+      : { data: data.installed, isLoading: false, isError: false };
+  },
 }));
 vi.mock("@multica/core/plugins", () => ({
   pluginInstallationsOptions: () => ({ queryKey: ["plugins"] }),
@@ -34,6 +38,7 @@ vi.mock("@multica/core/paths", () => ({
   pluginPagePath: (slug: string, key: string, surface: string) =>
     `/${slug}/plugins/${key}/${surface}`,
 }));
+vi.mock("@multica/core/permissions", () => ({ useIsGuest: () => data.isGuest }));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => data.flagEnabled }));
 vi.mock("../platform/local-directory", () => ({ isDesktopShell: () => data.desktop }));
 vi.mock("../navigation", () => ({
@@ -118,6 +123,8 @@ describe("PluginPageSidebarSection", () => {
     data.flagEnabled = true;
     data.desktop = false;
     data.pathname = "/acme/issues";
+    data.isGuest = false;
+    data.queries.length = 0;
   });
 
   it("lists enabled page surfaces with links to their workspace routes", () => {
@@ -151,6 +158,26 @@ describe("PluginPageSidebarSection", () => {
     data.installed.plugins = [installation()];
     const { container } = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders nothing for a guest", () => {
+    data.installed.plugins = [installation()];
+    data.isGuest = true;
+    const { container } = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
+  });
+
+  it("does not fetch plugin installations for a guest", () => {
+    data.installed.plugins = [installation()];
+    data.isGuest = true;
+    const { container } = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    expect(container).toBeEmptyDOMElement();
+    const installationsQueries = data.queries.filter(
+      (call) => call.queryKey?.[0] === "plugins",
+    );
+    expect(installationsQueries.length).toBeGreaterThan(0);
+    expect(installationsQueries.every((call) => call.enabled === false)).toBe(true);
   });
 });
 

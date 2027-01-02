@@ -1,7 +1,8 @@
 "use client";
 
 import { Plug } from "@multica/ui/icons";
-import { pluginPagePath, useWorkspaceSlug } from "@multica/core/paths";
+import { pluginPagePath, useCurrentWorkspace, useWorkspaceSlug } from "@multica/core/paths";
+import { useIsGuest } from "@multica/core/permissions";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { AppLink, useNavigation } from "../navigation";
@@ -10,15 +11,18 @@ import { usePluginPageTargets } from "./plugin-page-surface";
 /**
  * The 「插件」 sidebar group: one entry per enabled `page` surface of an
  * enabled installation, filtered to the current platform. Mounted by the
- * shared V1 sidebar so web and desktop navigate identically.
+ * shared V1 sidebar so web and desktop navigate identically. Hidden for
+ * guests (MUL-9420), matching the other workspace sections, so no plugin
+ * list query is issued that the server would refuse.
  */
 export function PluginPageSidebarSection() {
   const { t } = useT("settings");
   const { pathname } = useNavigation();
   const slug = useWorkspaceSlug();
-  const targets = usePluginPageTargets();
+  const guest = useIsGuest(useCurrentWorkspace()?.id);
+  const targets = usePluginPageTargets({ enabled: !guest });
 
-  if (!slug || targets.length === 0) return null;
+  if (!slug || guest || targets.length === 0) return null;
   const label = t(($) => $.plugins.title);
 
   return (

@@ -57,13 +57,14 @@ export function pluginPageTargetFor(
  * The client filter is presentation; the launch API still refuses disabled
  * installations and surfaces.
  */
-export function usePluginPageTargets(): PluginPageTarget[] {
+export function usePluginPageTargets(options: { enabled?: boolean } = {}): PluginPageTarget[] {
   const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
   const wsId = useCurrentWorkspace()?.id ?? "";
   const platform = isDesktopShell() ? "desktop" : "web";
+  const enabled = options.enabled ?? true;
   const { data } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0,
+    enabled: pluginsEnabled && enabled && wsId.length > 0,
   });
   return useMemo(
     () => (pluginsEnabled ? collectPluginPageTargets(data?.plugins ?? [], platform) : []),
