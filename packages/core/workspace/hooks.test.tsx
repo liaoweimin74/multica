@@ -7,7 +7,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
-import type { Workspace } from "../types";
+import type { User, Workspace } from "../types";
+import { createAuthStore, registerAuthStore } from "../auth";
+import { configStore } from "../config";
+import { PLUGINS_V1_FLAG } from "../feature-flags";
 import { workspaceKeys } from "./queries";
 import { useActorName, useWorkspaceList } from "./hooks";
 
@@ -88,9 +91,26 @@ describe("useWorkspaceList", () => {
 
 describe("useActorName", () => {
   let qc: QueryClient;
+  let authStore: ReturnType<typeof createAuthStore>;
 
   beforeEach(() => {
     qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // The hook reads the signed-in user id from the auth singleton to detect
+    // guests; register a fresh store and sign a stable user in.
+    authStore = createAuthStore({
+      api: { setToken: vi.fn() } as unknown as ApiClient,
+      storage: {
+        getItem: () => null,
+        setItem: vi.fn(),
+        removeItem: vi.fn(),
+      },
+    });
+    registerAuthStore(authStore);
+    authStore.setState({
+      user: { id: "user-1", name: "Ada", email: "", avatar_url: null } as User,
+      status: "authenticated",
+      isLoading: false,
+    });
   });
 
   afterEach(() => {
@@ -161,5 +181,47 @@ describe("useActorName", () => {
     expect(result.current.getActorName("squad", "squad-1")).toBe("Core");
     expect(result.current.hasActor("member", "user-1")).toBe(true);
     expect(result.current.hasActor("member", "departed-user")).toBe(false);
+  });
+
+  // The plugin installations query only exists to name a plugin-authored
+  // actor. It must not fire while the membership is still resolving, nor for
+  // a guest the server would refuse — but a settled non-guest must still
+  // fetch, so the gate cannot hold the query back forever.
+  it("fetches plugin installations only after the membership settles as a non-guest", async () => {
+    configStore.getState().setFeatureFlags({ [PLUGINS_V1_FLAG]: true });
+    let pluginFetches = 0;
+    const member = (role: "member" | "guest") => [
+      { id: "m-1", workspace_id: "ws-1", user_id: "user-1", role, created_at: "", name: "Ada", email: "", avatar_url: null },
+    ];
+    const pendingMembers = () => new Promise<never>(() => {});
+
+    // Phase 1: membership unresolved → no plugin request.
+    setApiInstance({
+      listMembers: pendingMembers,
+      listPluginInstallations: () => {
+        pluginFetches += 1;
+        return Promise.resolve({ plugins: [] });
+      },
+    } as unknown as ApiClient);
+    const { result } = renderHook(() => useActorName(), { wrapper: createWrapper(qc) });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(pluginFetches).toBe(0);
+
+    // Phase 2: settled as a guest → still no plugin request.
+    await act(async () => {
+      qc.setQueryData(workspaceKeys.members("ws-1"), member("guest"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.getActorName("member", "user-1")).toBe("Ada"));
+    expect(pluginFetches).toBe(0);
+
+    // Phase 3: settled as a non-guest → the request goes out.
+    await act(async () => {
+      qc.setQueryData(workspaceKeys.members("ws-1"), member("member"));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(pluginFetches).toBe(1));
   });
 });

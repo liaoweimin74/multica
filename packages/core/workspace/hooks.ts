@@ -4,6 +4,7 @@ import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Agent, MemberWithUser, Squad, Workspace } from "../types";
 import { useWorkspaceId } from "../hooks";
+import { useAuthStore } from "../auth";
 import {
   memberListOptions,
   agentListOptions,
@@ -93,6 +94,7 @@ export function buildActorNameResolver(directories: {
 
 export function useActorName() {
   const wsId = useWorkspaceId();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const { data: memberData, isLoading: memberLoading } = useQuery(memberListOptions(wsId));
   const { data: agentData, isLoading: agentLoading } = useQuery(agentListOptions(wsId));
   const { data: squadData, isLoading: squadLoading } = useQuery(squadListOptions(wsId));
@@ -100,11 +102,16 @@ export function useActorName() {
   const agents = agentData ?? EMPTY_AGENTS;
   const squads = squadData ?? EMPTY_SQUADS;
   // Only for naming a plugin-authored row. Gated on the flag so a workspace
-  // without plugins does not fetch a list it can never render an author from.
+  // without plugins does not fetch a list it can never render an author from,
+  // and held until the membership settles so a guest (MUL-9420) never issues
+  // the request the server refuses — once settled, a non-guest fetches as
+  // before, and an errored member read clears `isLoading` so naming is not
+  // permanently stuck without plugins.
   const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
+  const guest = !!memberData?.some((m) => m.user_id === userId && m.role === "guest");
   const { data: pluginData, isLoading: pluginLoading } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0,
+    enabled: pluginsEnabled && wsId.length > 0 && !memberLoading && !guest,
   });
 
   const getMemberName = useCallback((userId: string) => {
