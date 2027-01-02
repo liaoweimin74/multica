@@ -917,22 +917,22 @@ type TaskUsageData struct {
 // TaskAgentData holds agent info included in claim responses so the daemon
 // can set up the execution environment (branch naming, skill files, instructions).
 type TaskAgentData struct {
-	ID                    string                      `json:"id"`
-	Name                  string                      `json:"name"`
-	Instructions          string                      `json:"instructions"`
-	Skills                []service.AgentSkillData    `json:"skills,omitempty"`
-	SkillRefs             []service.AgentSkillRefData `json:"skill_refs,omitempty"`
-	CustomEnv             map[string]string           `json:"custom_env,omitempty"`
-	CustomArgs            []string                    `json:"custom_args,omitempty"`
-	McpConfig             json.RawMessage             `json:"mcp_config,omitempty"`
-	Model                 string                      `json:"model,omitempty"`
-	ThinkingLevel         string                      `json:"thinking_level,omitempty"`
-	ServiceTier           string                      `json:"service_tier,omitempty"`
+	ID            string                      `json:"id"`
+	Name          string                      `json:"name"`
+	Instructions  string                      `json:"instructions"`
+	Skills        []service.AgentSkillData    `json:"skills,omitempty"`
+	SkillRefs     []service.AgentSkillRefData `json:"skill_refs,omitempty"`
+	CustomEnv     map[string]string           `json:"custom_env,omitempty"`
+	CustomArgs    []string                    `json:"custom_args,omitempty"`
+	McpConfig     json.RawMessage             `json:"mcp_config,omitempty"`
+	Model         string                      `json:"model,omitempty"`
+	ThinkingLevel string                      `json:"thinking_level,omitempty"`
+	ServiceTier   string                      `json:"service_tier,omitempty"`
 	// PermissionMode is the conversation's agent-autonomy mode ("default" /
 	// "accept_edits" / "plan" / "bypass_permissions"). Empty means the agent
 	// default: backends keep their existing hard-wired autonomous behavior.
-	PermissionMode        string                      `json:"permission_mode,omitempty"`
-	DisabledRuntimeSkills []DisabledRuntimeSkill      `json:"disabled_runtime_skills,omitempty"`
+	PermissionMode        string                 `json:"permission_mode,omitempty"`
+	DisabledRuntimeSkills []DisabledRuntimeSkill `json:"disabled_runtime_skills,omitempty"`
 	// RuntimeConfig is the agent's saved runtime_config JSON as-is. The
 	// daemon decodes it per-provider — e.g. the openclaw backend reads
 	// `mode` + `gateway.*` to choose between embedded and gateway routing
@@ -1070,13 +1070,13 @@ func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
 		RelativeDurableWorkDir: relativeWorkDir(durableWorkDir, "", ""),
 		// Surface the stable task source. A successful quick-create gains an
 		// issue link for navigation but retains its quick_create kind.
-		ChatSessionID:  uuidToString(t.ChatSessionID),
+		ChatSessionID:      uuidToString(t.ChatSessionID),
 		IssueChatSessionID: uuidToString(t.IssueChatSessionID),
-		AutopilotRunID: uuidToString(t.AutopilotRunID),
-		DocID:          uuidToString(t.DocID),
-		DocThreadID:    uuidToString(t.DocThreadID),
-		DocCommentID:   uuidToString(t.DocCommentID),
-		Kind:           computeTaskKind(t),
+		AutopilotRunID:     uuidToString(t.AutopilotRunID),
+		DocID:              uuidToString(t.DocID),
+		DocThreadID:        uuidToString(t.DocThreadID),
+		DocCommentID:       uuidToString(t.DocCommentID),
+		Kind:               computeTaskKind(t),
 		// Attribution labels + evidence + lineage + raw user ids (pure). Names are
 		// hydrated separately on user-facing surfaces (MUL-4302 §9).
 		Attribution: taskAttributionBase(t),
