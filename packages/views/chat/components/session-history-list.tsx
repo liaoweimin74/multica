@@ -51,16 +51,19 @@ function SessionExitRow({ children }: { children: ReactNode }) {
   );
 }
 
-export function SessionHistoryList({
+export function SessionHistoryList<T>({
   sessions,
   renderRow,
+  itemKey,
   footer,
   maxHeight,
   estimatedRowHeight = 56,
   animateExit = false,
 }: {
-  sessions: ChatSession[];
-  renderRow: (session: ChatSession) => ReactNode;
+  sessions: T[];
+  renderRow: (item: T) => ReactNode;
+  /** Stable React key for an item; defaults to its `id` when present. */
+  itemKey?: (item: T) => string;
   footer?: ReactNode;
   maxHeight?: number;
   estimatedRowHeight?: number;
@@ -68,6 +71,7 @@ export function SessionHistoryList({
   animateExit?: boolean;
 }) {
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const keyOf = itemKey ?? ((item: T) => (item as { id?: string }).id ?? "");
   const height =
     maxHeight == null
       ? "100%"
@@ -92,18 +96,18 @@ export function SessionHistoryList({
               data={sessions}
               defaultItemHeight={estimatedRowHeight}
               increaseViewportBy={200}
-              computeItemKey={(_, session) => session.id}
-              itemContent={(_, session) => renderRow(session)}
-              components={COMPONENTS}
+              computeItemKey={(_, item) => keyOf(item)}
+              itemContent={(_, item) => renderRow(item)}
+              components={COMPONENTS as Components<T, ListContext>}
               context={{ footer }}
             />
           ) : null
         ) : (
           <>
             <AnimatePresence initial={false}>
-              {sessions.map((session) => (
-                <SessionExitRow key={session.id}>
-                  {renderRow(session)}
+              {sessions.map((item) => (
+                <SessionExitRow key={keyOf(item)}>
+                  {renderRow(item)}
                 </SessionExitRow>
               ))}
             </AnimatePresence>
@@ -120,9 +124,9 @@ export function SessionHistoryList({
       data={sessions}
       defaultItemHeight={estimatedRowHeight}
       increaseViewportBy={200}
-      computeItemKey={(_, session) => session.id}
-      itemContent={(_, session) => renderRow(session)}
-      components={COMPONENTS}
+      computeItemKey={(_, item) => keyOf(item)}
+      itemContent={(_, item) => renderRow(item)}
+      components={COMPONENTS as Components<T, ListContext>}
       context={{ footer }}
     />
   );

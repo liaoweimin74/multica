@@ -479,34 +479,48 @@ max_threads = 4
 	}
 }
 
-func TestEnsureCodexMultiAgentConfigEscapeHatch(t *testing.T) {
+func TestPrepareCodexHomeKeepsNativeMultiAgentEnabledByDefault(t *testing.T) {
 	// Cannot run in parallel: mutates process env.
-	dir := t.TempDir()
-	configPath := filepath.Join(dir, "config.toml")
+	sharedHome := t.TempDir()
 	original := `model = "o3"
 features.multi_agent = true
 features.multi_agent_v2 = true
 agents.enabled = true
 `
-	if err := os.WriteFile(configPath, []byte(original), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(sharedHome, "config.toml"), []byte(original), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
+	t.Setenv("CODEX_HOME", sharedHome)
+	t.Setenv(MulticaCodexMultiAgentEnv, "")
 
-	t.Setenv(MulticaCodexMultiAgentEnv, "1")
-
-	if err := ensureCodexMultiAgentConfig(configPath, "0.145.0", nil); err != nil {
-		t.Fatalf("ensureCodexMultiAgentConfig failed: %v", err)
+	taskHome := filepath.Join(t.TempDir(), "codex-home")
+	if err := prepareCodexHomeWithOpts(taskHome, CodexHomeOptions{GOOS: "linux", CodexVersion: "0.145.0"}, discardLogger()); err != nil {
+		t.Fatalf("prepareCodexHomeWithOpts failed: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(taskHome, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	features := parseTOML(t, string(data))["features"].(map[string]any)
+	if features["multi_agent"] != true || features["multi_agent_v2"] != true {
+		t.Errorf("expected native multi-agent untouched by default, got %#v", features)
 	}
 
-	data, _ := os.ReadFile(configPath)
-	got := string(data)
-	if got != original {
-		t.Errorf("expected file untouched when escape hatch set\n--- got ---\n%s\n--- want ---\n%s", got, original)
+	// Explicit opt-out still writes the managed disable blocks.
+	t.Setenv(MulticaCodexMultiAgentEnv, "0")
+	optOutHome := filepath.Join(t.TempDir(), "codex-home")
+	if err := prepareCodexHomeWithOpts(optOutHome, CodexHomeOptions{GOOS: "linux", CodexVersion: "0.145.0"}, discardLogger()); err != nil {
+		t.Fatalf("prepareCodexHomeWithOpts failed: %v", err)
 	}
+	data, err = os.ReadFile(filepath.Join(optOutHome, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireMultiAgentDisabled(t, parseTOML(t, string(data)))
 }
 
 func TestCodexMultiAgentEnabledTruthy(t *testing.T) {
-	for _, v := range []string{"1", "true", "TRUE", "yes", "On"} {
+	for _, v := range []string{"1", "true", "TRUE", "yes", "On", "", "anything else"} {
 		t.Run(v, func(t *testing.T) {
 			t.Setenv(MulticaCodexMultiAgentEnv, v)
 			if !codexMultiAgentEnabled() {
@@ -517,7 +531,7 @@ func TestCodexMultiAgentEnabledTruthy(t *testing.T) {
 }
 
 func TestCodexMultiAgentEnabledFalsy(t *testing.T) {
-	for _, v := range []string{"", "0", "false", "no", "off", "anything else"} {
+	for _, v := range []string{"0", "false", "no", "off"} {
 		t.Run(v, func(t *testing.T) {
 			t.Setenv(MulticaCodexMultiAgentEnv, v)
 			if codexMultiAgentEnabled() {
@@ -771,7 +785,7 @@ description = "Research-focused role."
 		t.Fatal(err)
 	}
 	t.Setenv("CODEX_HOME", sharedHome)
-	t.Setenv(MulticaCodexMultiAgentEnv, "")
+	t.Setenv(MulticaCodexMultiAgentEnv, "0")
 
 	for _, tc := range []struct {
 		version string

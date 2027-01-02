@@ -368,7 +368,25 @@
     "wakeup_preview": "報告に戻りました",
     "wakeup_active": "報告待ち",
     "stopped": "返信を停止しました",
-    "failed_reason": "返信失敗 · {{reason}}"
+    "failed_reason": "返信失敗 · {{reason}}",
+    "subagent_threads_count": "サブエージェントスレッド {{count}} 件",
+    "show_all_threads": "すべてのサブエージェントスレッドを表示",
+    "show_active_threads": "実行中のサブエージェントスレッドのみ表示",
+    "expand_threads": "サブエージェントスレッドを展開",
+    "collapse_threads": "サブエージェントスレッドを折りたたむ",
+    "chat_sessions": "チャットセッション",
+    "task_sessions": "タスクセッション",
+    "filter_title": "セッションの絞り込み",
+    "filter_active": "未アーカイブ",
+    "filter_all": "すべて",
+    "filter_running": "進行中",
+    "filter_archived": "アーカイブ済み",
+    "filter_task_sessions": "タスクセッションを絞り込む",
+    "no_task_sessions": "この条件に一致するタスクセッションはありません",
+    "collapse_chat_section": "チャットセッションを折りたたむ",
+    "expand_chat_section": "チャットセッションを展開する",
+    "collapse_task_section": "タスクセッションを折りたたむ",
+    "expand_task_section": "タスクセッションを展開する"
   },
   "header": {
     "model_switch_failed": "モデルを切り替えられませんでした",
@@ -460,5 +478,9 @@
     "used": "{{tokens}} tokens 使用済み",
     "window": "ウィンドウ ≈ {{window}} tokens",
     "aria": "コンテキスト {{percent}}% 使用"
+  },
+  "run_transcript": {
+    "title": "実行ログ",
+    "live": "実行中"
   }
 }

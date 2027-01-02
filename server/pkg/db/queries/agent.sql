@@ -456,9 +456,10 @@ SELECT id, agent_id, issue_id, status, priority, dispatched_at, started_at,
        cancelled_by_id, cancelled_by_name, issue_snapshot, workflow_step,
        usage_squad_id, doc_id, doc_thread_id, doc_comment_id,
        transcript_purged_at, transcript_purged_by, first_dispatched_at,
-       issue_chat_session_id
+       issue_chat_session_id, task_kind, thread_title
 FROM agent_task_queue
 WHERE agent_id = @agent_id
+  AND task_kind = 'turn'
   -- Apply visibility before LIMIT so hidden fallbacks cannot end a page early.
   -- Keep this predicate in sync with handler.visibleTaskHistory.
   AND NOT (escalation_for_task_id IS NOT NULL AND started_at IS NULL
@@ -471,8 +472,7 @@ LIMIT @page_limit;
 -- Fenced against workspace teardown: lock_task_owner_rows (migration 284)
 -- locks the owners' workspace rows in the writer's own transaction and returns
 -- false once they are gone, so this statement writes no row instead of stranding
--- a task in a workspace that has just been deleted (MUL-5999).
--- head_sha stamps the commit under review into the task's context JSONB so the
+-- a task in a workspace that has just been deleted (MUL-5999).-- head_sha stamps the commit under review into the task's context JSONB so the
 -- reviewer-loop dedup (HasPendingTaskForIssueAndAgent) can tell a pending run
 -- against an OLD head apart from a fresh request against a NEW head (TEN-356).
 -- Empty/absent head_sha leaves context NULL unless fresh_rerun is requested.
@@ -503,6 +503,37 @@ WITH enqueue_agent AS MATERIALIZED (
     WHERE a.id = sqlc.arg(agent_id)
       AND lock_task_owner_rows(a.id, sqlc.narg(issue_id), COALESCE(a.runtime_id, sqlc.narg(runtime_id)::uuid))
     FOR KEY SHARE OF a
+),
+-- One conversation per workflow-node run: every issue-linked dispatch mints a
+-- fresh session and stamps its id onto the task row's issue_chat_session_id.
+-- Non-issue tasks (direct chat, channel, doc) insert no session here.
+run_session AS MATERIALIZED (
+    INSERT INTO chat_session (
+        id, workspace_id, agent_id, creator_id, title, runtime_id,
+        is_agent_intro, explicitly_created_at, issue_id, project_id, model
+    )
+    SELECT
+        COALESCE(sqlc.narg('issue_chat_session_id')::uuid, gen_random_uuid()),
+        i.workspace_id, enqueue_agent.id,
+        COALESCE(
+            sqlc.narg('issue_chat_session_creator_id')::uuid,
+            sqlc.narg('originator_user_id')::uuid,
+            sqlc.narg('accountable_user_id')::uuid,
+            i.requester_user_id, i.creator_id
+        ),
+        left(i.title, 200), enqueue_agent.runtime_id,
+        FALSE, now(), i.id, i.project_id,
+        COALESCE(
+            sqlc.narg('chat_session_model')::text,
+            (SELECT cs.model FROM chat_session cs
+              WHERE cs.issue_id = i.id AND cs.model IS NOT NULL
+              ORDER BY cs.created_at DESC LIMIT 1)
+        )
+    FROM issue i
+    CROSS JOIN enqueue_agent
+    WHERE i.id = sqlc.narg(issue_id)
+      AND EXISTS (SELECT 1 FROM workspace w WHERE w.id = i.workspace_id FOR KEY SHARE)
+    RETURNING id
 )
 INSERT INTO agent_task_queue (
     agent_id, runtime_id, issue_id, status, priority, trigger_comment_id,
@@ -549,7 +580,7 @@ SELECT
     COALESCE(sqlc.narg(workflow_step)::text, (SELECT i.status FROM issue i WHERE i.id = sqlc.narg(issue_id))),
     sqlc.narg(fire_at),
     COALESCE(sqlc.narg('id')::uuid, gen_random_uuid()),
-    (SELECT cs.id FROM chat_session cs WHERE cs.issue_id = sqlc.narg(issue_id)::uuid)
+    (SELECT id FROM run_session)
 FROM enqueue_agent
 WHERE sqlc.narg(trigger_comment_id)::uuid IS NULL OR EXISTS (
     SELECT 1 FROM comment
@@ -580,6 +611,31 @@ WITH enqueue_agent AS MATERIALIZED (
     WHERE a.id = sqlc.arg(agent_id)
       AND lock_task_owner_rows(a.id, sqlc.narg(issue_id), COALESCE(a.runtime_id, sqlc.narg(runtime_id)::uuid))
     FOR KEY SHARE OF a
+),
+-- One conversation per workflow-node run, matching CreateAgentTask.
+run_session AS MATERIALIZED (
+    INSERT INTO chat_session (
+        id, workspace_id, agent_id, creator_id, title, runtime_id,
+        is_agent_intro, explicitly_created_at, issue_id, project_id, model
+    )
+    SELECT
+        gen_random_uuid(),
+        i.workspace_id, enqueue_agent.id,
+        COALESCE(
+            sqlc.narg('originator_user_id')::uuid,
+            sqlc.narg('accountable_user_id')::uuid,
+            i.requester_user_id, i.creator_id
+        ),
+        left(i.title, 200), enqueue_agent.runtime_id,
+        FALSE, now(), i.id, i.project_id,
+        (SELECT cs.model FROM chat_session cs
+          WHERE cs.issue_id = i.id AND cs.model IS NOT NULL
+          ORDER BY cs.created_at DESC LIMIT 1)
+    FROM issue i
+    CROSS JOIN enqueue_agent
+    WHERE i.id = sqlc.narg(issue_id)
+      AND EXISTS (SELECT 1 FROM workspace w WHERE w.id = i.workspace_id FOR KEY SHARE)
+    RETURNING id
 )
 INSERT INTO agent_task_queue (
     agent_id, runtime_id, issue_id, status, priority, trigger_comment_id,
@@ -587,7 +643,7 @@ INSERT INTO agent_task_queue (
     squad_id, usage_squad_id, context, originator_user_id, accountable_user_id, runtime_mcp_overlay, runtime_connected_apps,
     originator_source, delegated_from_task_id, rule_version_id, rerun_of_task_id,
     trigger_evidence_kind, trigger_evidence_ref_id, fire_at,
-    workflow_step, id
+    workflow_step, id, issue_chat_session_id
 )
 SELECT
     sqlc.arg(agent_id), enqueue_agent.runtime_id, sqlc.narg(issue_id), 'deferred', sqlc.arg(priority), sqlc.narg(trigger_comment_id),
@@ -615,7 +671,8 @@ SELECT
     @fire_at,
     -- The issue's status as this task is queued: the workflow step it works on (MUL-7420).
     (SELECT i.status FROM issue i WHERE i.id = sqlc.narg(issue_id)),
-    COALESCE(sqlc.narg('id')::uuid, gen_random_uuid())
+    COALESCE(sqlc.narg('id')::uuid, gen_random_uuid()),
+    (SELECT id FROM run_session)
 FROM enqueue_agent
 WHERE sqlc.narg(trigger_comment_id)::uuid IS NULL OR EXISTS (
     SELECT 1 FROM comment
@@ -737,6 +794,54 @@ WHERE id = $1 AND issue_id IS NULL
 -- parent after those checks, as every task delete locks the owner rows before
 -- the task, and a parent deleted meanwhile (a committed purge page, which does
 -- not lock the owner) yields no row.
+WITH parent AS MATERIALIZED (
+    SELECT p.*, a.runtime_id AS agent_runtime_id
+    FROM agent_task_queue p
+    LEFT JOIN agent a ON a.id = p.agent_id
+    WHERE p.id = $1
+      AND CASE WHEN lock_task_owner_rows(p.agent_id, p.issue_id, COALESCE(a.runtime_id, p.runtime_id))
+          THEN (p.trigger_comment_id IS NULL OR EXISTS (
+                    SELECT 1 FROM comment WHERE comment.id = p.trigger_comment_id FOR KEY SHARE
+                ))
+           AND (p.chat_session_id IS NULL OR EXISTS (
+                    SELECT 1 FROM chat_session WHERE chat_session.id = p.chat_session_id FOR KEY SHARE
+                ))
+          ELSE FALSE
+      END
+    FOR KEY SHARE OF p
+),
+-- A retry is a fresh workflow-node run, so it gets its own conversation and
+-- stamps its id onto the retry's issue_chat_session_id. Guard against the
+-- pending-slot conflict below so DO NOTHING cannot strand an empty session.
+run_session AS MATERIALIZED (
+    INSERT INTO chat_session (
+        id, workspace_id, agent_id, creator_id, title, runtime_id,
+        is_agent_intro, explicitly_created_at, issue_id, project_id, model
+    )
+    SELECT
+        gen_random_uuid(),
+        i.workspace_id, p.agent_id,
+        COALESCE(p.originator_user_id, p.accountable_user_id, i.requester_user_id, i.creator_id),
+        left(i.title, 200), COALESCE(p.agent_runtime_id, p.runtime_id),
+        FALSE, now(), i.id, i.project_id,
+        (SELECT cs.model FROM chat_session cs
+          WHERE cs.issue_id = i.id AND cs.model IS NOT NULL
+          ORDER BY cs.created_at DESC LIMIT 1)
+    FROM parent p
+    JOIN issue i ON i.id = p.issue_id
+    WHERE p.issue_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM workspace w WHERE w.id = i.workspace_id FOR KEY SHARE)
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_task_queue existing
+          WHERE existing.issue_id = p.issue_id
+            AND existing.agent_id = p.agent_id
+            AND COALESCE(existing.comment_thread_id, '00000000-0000-0000-0000-000000000000'::uuid)
+                = COALESCE(p.comment_thread_id, '00000000-0000-0000-0000-000000000000'::uuid)
+            AND ((existing.status IN ('queued', 'dispatched'))
+                 OR (existing.status = 'deferred' AND existing.context->>'channel_issue_media_pending' = 'true'))
+      )
+    RETURNING id, issue_id
+)
 INSERT INTO agent_task_queue (
     agent_id, runtime_id, issue_id, chat_session_id, autopilot_run_id,
     doc_id, doc_thread_id, doc_comment_id,
@@ -747,10 +852,10 @@ INSERT INTO agent_task_queue (
     originator_source, delegated_from_task_id, rule_version_id,
     trigger_evidence_kind, trigger_evidence_ref_id, retry_of_task_id,
     chat_input_task_id, fire_at,
-    channel_context_revision, handoff_note, workflow_step, id
+    channel_context_revision, handoff_note, workflow_step, id, issue_chat_session_id
 )
 SELECT
-    p.agent_id, COALESCE(a.runtime_id, p.runtime_id), p.issue_id, p.chat_session_id, p.autopilot_run_id,
+    p.agent_id, COALESCE(p.agent_runtime_id, p.runtime_id), p.issue_id, p.chat_session_id, p.autopilot_run_id,
     p.doc_id, p.doc_thread_id, p.doc_comment_id,
     CASE WHEN sqlc.narg(fire_at)::timestamptz IS NOT NULL THEN 'deferred' ELSE 'queued' END,
     CASE WHEN p.chat_session_id IS NOT NULL THEN GREATEST(p.priority, 3) ELSE p.priority END,
@@ -944,7 +1049,7 @@ SELECT
     END,
     CASE WHEN p.failure_reason IS NOT DISTINCT FROM 'codex_semantic_inactivity'
               OR COALESCE((p.context->>'isolated_session')::boolean, FALSE)
-              OR COALESCE(a.runtime_id, p.runtime_id) IS DISTINCT FROM p.runtime_id THEN NULL
+              OR COALESCE(p.agent_runtime_id, p.runtime_id) IS DISTINCT FROM p.runtime_id THEN NULL
          ELSE p.session_id END,
     p.work_dir,
     p.attempt + 1, COALESCE(sqlc.narg(max_attempts)::int, p.max_attempts), p.id,
@@ -967,20 +1072,9 @@ SELECT
     -- A retry continues its parent's work, so it keeps the parent's step (MUL-7420).
     p.workflow_step,
     -- Named new_task_id, not id: $1 above is the PARENT task's id.
-    COALESCE(sqlc.narg('new_task_id')::uuid, gen_random_uuid())
-FROM agent_task_queue p
-LEFT JOIN agent a ON a.id = p.agent_id
-WHERE p.id = $1
-  AND CASE WHEN lock_task_owner_rows(p.agent_id, p.issue_id, COALESCE(a.runtime_id, p.runtime_id))
-      THEN (p.trigger_comment_id IS NULL OR EXISTS (
-                SELECT 1 FROM comment WHERE comment.id = p.trigger_comment_id FOR KEY SHARE
-            ))
-       AND (p.chat_session_id IS NULL OR EXISTS (
-                SELECT 1 FROM chat_session WHERE chat_session.id = p.chat_session_id FOR KEY SHARE
-            ))
-      ELSE FALSE
-  END
-FOR KEY SHARE OF p
+    COALESCE(sqlc.narg('new_task_id')::uuid, gen_random_uuid()),
+    (SELECT rs.id FROM run_session rs WHERE rs.issue_id = p.issue_id)
+FROM parent p
 ON CONFLICT (issue_id, agent_id, (COALESCE(comment_thread_id, '00000000-0000-0000-0000-000000000000'::uuid))) WHERE status IN ('queued', 'dispatched')
        OR (status = 'deferred' AND context->>'channel_issue_media_pending' = 'true')
 DO NOTHING
@@ -1957,7 +2051,7 @@ SET status = 'failed',
     failure_reason = 'runtime_recovery',
     wait_reason = NULL,
     prepare_lease_expires_at = NULL
-WHERE runtime_id = $1 AND status IN ('dispatched', 'running', 'waiting_local_directory')
+WHERE runtime_id = $1 AND task_kind = 'turn' AND status IN ('dispatched', 'running', 'waiting_local_directory')
 RETURNING *;
 
 -- name: FailStaleTasks :many
@@ -2008,7 +2102,8 @@ UPDATE agent_task_queue
 SET status = 'failed', completed_at = now(), error = 'task timed out',
     failure_reason = 'timeout',
     prepare_lease_expires_at = NULL
-WHERE (
+WHERE task_kind = 'turn'
+  AND (
     status = 'dispatched'
     AND dispatched_at < now() - make_interval(secs => @dispatch_timeout_secs::double precision)
     AND (prepare_lease_expires_at IS NULL OR prepare_lease_expires_at < now())
@@ -2472,7 +2567,8 @@ LIMIT @max_per_tick::int;
 -- idle by RefreshAgentStatusFromTasks but still cannot claim additional work;
 -- removing it here alone could exceed max_concurrent_tasks when it resumes.
 SELECT count(*) FROM agent_task_queue
-WHERE agent_id = $1 AND status IN ('dispatched', 'running', 'waiting_local_directory');
+WHERE agent_id = $1 AND task_kind = 'turn'
+  AND status IN ('dispatched', 'running', 'waiting_local_directory');
 
 -- name: GetAgentForClaimUpdate :one
 SELECT * FROM agent

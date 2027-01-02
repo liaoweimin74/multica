@@ -225,6 +225,8 @@ type AgentTaskQueue struct {
 	TranscriptPurgedBy pgtype.UUID        `json:"transcript_purged_by"`
 	FirstDispatchedAt  pgtype.Timestamptz `json:"first_dispatched_at"`
 	IssueChatSessionID pgtype.UUID        `json:"issue_chat_session_id"`
+	TaskKind           string             `json:"task_kind"`
+	ThreadTitle        pgtype.Text        `json:"thread_title"`
 }
 
 type AgentToLabel struct {
@@ -721,6 +723,7 @@ type ChatSession struct {
 	PermissionMode          string             `json:"permission_mode"`
 	ContextTokens           pgtype.Int8        `json:"context_tokens"`
 	AvailableCommands       []byte             `json:"available_commands"`
+	ParentSessionID         pgtype.UUID        `json:"parent_session_id"`
 }
 
 type ChatSessionAgentState struct {

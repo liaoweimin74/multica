@@ -6,6 +6,7 @@ import (
 	"maps"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -60,6 +61,36 @@ func DeleteChatSessionRows(ctx context.Context, qtx *db.Queries, session db.Chat
 	return out, nil
 }
 
+// deleteChildAgentThreadSessions removes the subagent thread sessions and
+// task rows hanging off a parent run session. Thread task rows are deleted
+// directly because they are provider-side bookkeeping, never claimable and
+// never part of chat task settlement.
+func deleteChildAgentThreadSessions(ctx context.Context, qtx *db.Queries, parentSessionID pgtype.UUID) (ChatSessionDeletion, error) {
+	var out ChatSessionDeletion
+	childIDs, err := qtx.ListAgentThreadSessionsByParent(ctx, parentSessionID)
+	if err != nil {
+		return out, ChatDeleteStepError{"failed to list child agent thread sessions", err}
+	}
+	for _, childID := range childIDs {
+		if err := qtx.DeleteAgentThreadRowsByChatSession(ctx, childID); err != nil {
+			return out, ChatDeleteStepError{"failed to delete child agent thread rows", err}
+		}
+		child, err := qtx.GetChatSession(ctx, childID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return out, ChatDeleteStepError{"failed to load child agent thread session", err}
+		}
+		childOut, err := deleteChatSession(ctx, qtx, child)
+		if err != nil {
+			return out, err
+		}
+		out.add(childOut)
+	}
+	return out, nil
+}
+
 // deleteChatSession deletes one chat session and everything keyed by it, but
 // not its agent.
 func deleteChatSession(ctx context.Context, qtx *db.Queries, session db.ChatSession) (ChatSessionDeletion, error) {
@@ -74,6 +105,14 @@ func deleteChatSession(ctx context.Context, qtx *db.Queries, session db.ChatSess
 		}
 		return out, ChatDeleteStepError{"failed to lock chat session", err}
 	}
+
+	// Deleting a run session also removes its subagent thread sessions and
+	// their thread task rows; parent_session_id has no DB cascade.
+	childOut, err := deleteChildAgentThreadSessions(ctx, qtx, session.ID)
+	if err != nil {
+		return out, err
+	}
+	out.add(childOut)
 
 	// Claim, clear, prioritize, and direct send all lock the agent before task
 	// rows. Keep delete on the same agent -> task suffix after its session lock,

@@ -376,7 +376,25 @@
     "wakeup_preview": "Volvió a informar",
     "wakeup_active": "Esperando para informar",
     "stopped": "Respuesta detenida",
-    "failed_reason": "Error al responder · {{reason}}"
+    "failed_reason": "Error al responder · {{reason}}",
+    "subagent_threads_count": "{{count}} hilos de subagente",
+    "show_all_threads": "Mostrar todos los hilos de subagente",
+    "show_active_threads": "Mostrar solo hilos de subagente en ejecución",
+    "expand_threads": "Expandir hilos de subagente",
+    "collapse_threads": "Contraer hilos de subagente",
+    "chat_sessions": "Conversaciones",
+    "task_sessions": "Sesiones de tareas",
+    "filter_title": "Filtro de sesiones",
+    "filter_active": "No archivadas",
+    "filter_all": "Todas",
+    "filter_running": "En curso",
+    "filter_archived": "Archivado",
+    "filter_task_sessions": "Filtrar sesiones de tareas",
+    "no_task_sessions": "No hay sesiones de tareas con este filtro",
+    "collapse_chat_section": "Contraer conversaciones",
+    "expand_chat_section": "Expandir conversaciones",
+    "collapse_task_section": "Contraer sesiones de tareas",
+    "expand_task_section": "Expandir sesiones de tareas"
   },
   "header": {
     "model_switch_failed": "No se pudo cambiar el modelo",
@@ -468,5 +486,9 @@
     "used": "{{tokens}} tokens usados",
     "window": "Ventana ≈ {{window}} tokens",
     "aria": "Contexto al {{percent}}%"
+  },
+  "run_transcript": {
+    "title": "Transcripción de la ejecución",
+    "live": "En ejecución"
   }
 }

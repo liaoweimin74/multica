@@ -12,6 +12,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { useOptionalWS, type WSStatus } from "../realtime/context";
 import { useTaskMessageSubscription } from "../realtime/task-message-subscription";
+import { type ChatThreadTreeThread } from "../api/schemas";
 import type { AgentTask } from "../types/agent";
 import type { TaskMessagePayload } from "../types/events";
 import type {
@@ -48,6 +49,8 @@ export const chatKeys = {
   sessions: (wsId: string) => [...chatKeys.all(wsId), "sessions"] as const,
   /** Issue -> chat session bindings derived from chat_session.issue_id. */
   issueBindings: (wsId: string) => [...chatKeys.all(wsId), "issue-bindings"] as const,
+  /** Issue -> run session -> subagent thread hierarchy. */
+  threadTree: (wsId: string) => [...chatKeys.all(wsId), "thread-tree"] as const,
   messagesAll: () => ["chat", "messages"] as const,
   messages: (sessionId: string) => [...chatKeys.messagesAll(), sessionId] as const,
   messagesPageAll: () => ["chat", "messages-page"] as const,
@@ -107,6 +110,36 @@ export function issueChatSessionBindingsOptions(wsId: string) {
     enabled: !!wsId,
     staleTime: Infinity,
   });
+}
+
+export function chatThreadTreeOptions(wsId: string) {
+  return queryOptions({
+    queryKey: chatKeys.threadTree(wsId),
+    queryFn: () => api.getChatThreadTree(),
+    enabled: !!wsId,
+    staleTime: Infinity,
+  });
+}
+
+/** Synthesize the chat session backing a subagent thread row. Threads are
+ *  excluded from the flat sessions list, but selecting one opens the same
+ *  conversation surface as any other session. */
+export function threadSessionFromTreeRow(
+  thread: ChatThreadTreeThread,
+  workspaceId: string,
+): ChatSession {
+  return {
+    id: thread.chat_session_id,
+    workspace_id: workspaceId,
+    agent_id: thread.agent_id,
+    creator_id: thread.creator_id,
+    title: thread.title,
+    status: thread.session_status === "archived" ? "archived" : "active",
+    has_unread: thread.unread_count > 0,
+    unread_count: thread.unread_count,
+    created_at: thread.created_at,
+    updated_at: thread.created_at,
+  };
 }
 
 /** Issue -> bound chat session id for property rows and list-row icons. */

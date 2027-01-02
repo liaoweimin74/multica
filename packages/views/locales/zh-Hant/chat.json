@@ -368,7 +368,25 @@
     "wakeup_preview": "回來匯報",
     "wakeup_active": "等待回來匯報",
     "stopped": "已停止回覆",
-    "failed_reason": "回覆失敗 · {{reason}}"
+    "failed_reason": "回覆失敗 · {{reason}}",
+    "subagent_threads_count": "{{count}} 個子工作階段",
+    "show_all_threads": "顯示所有子工作階段",
+    "show_active_threads": "僅顯示執行中的子工作階段",
+    "expand_threads": "展開子工作階段",
+    "collapse_threads": "收合子工作階段",
+    "chat_sessions": "聊天對話",
+    "task_sessions": "任務對話",
+    "filter_title": "對話篩選",
+    "filter_active": "未歸檔",
+    "filter_all": "所有",
+    "filter_running": "進行中",
+    "filter_archived": "已歸檔",
+    "filter_task_sessions": "篩選任務對話",
+    "no_task_sessions": "目前篩選條件下沒有任務對話",
+    "collapse_chat_section": "收合聊天對話",
+    "expand_chat_section": "展開聊天對話",
+    "collapse_task_section": "收合任務對話",
+    "expand_task_section": "展開任務對話"
   },
   "header": {
     "model_switch_failed": "切換模型失敗",
@@ -460,5 +478,9 @@
     "used": "已佔用 {{tokens}} tokens",
     "window": "視窗約 {{window}} tokens",
     "aria": "上下文已佔用 {{percent}}%"
+  },
+  "run_transcript": {
+    "title": "執行軌跡",
+    "live": "執行中"
   }
 }

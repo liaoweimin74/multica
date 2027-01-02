@@ -119,6 +119,9 @@ vi.mock("@multica/core/paths", () => ({
     issueDetail: (id: string) => `/dev/issues/${id}`,
     projects: () => "/dev/projects",
   }),
+  // RunSessionTranscript (mounted above every ChatConversationBody branch)
+  // reads the workspace here; the real module is otherwise unused by this test.
+  useCurrentWorkspace: () => ({ id: "ws-1" }),
 }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({
   useIssueStatuses: () => ({ statuses: [], colorOf: () => null, iconOf: () => null }),

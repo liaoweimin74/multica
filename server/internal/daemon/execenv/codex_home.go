@@ -335,12 +335,14 @@ func prepareCodexHomeWithOpts(codexHome string, opts CodexHomeOptions, logger *s
 		return fmt.Errorf("ensure codex sandbox config: %w", err)
 	}
 
-	// Disable Codex native multi-agent inside daemon-managed task sessions
-	// so the parent thread's `turn/completed` is not interpreted as task
-	// completion while spawned subagents are still running. See
-	// codex_multi_agent.go for the full rationale and escape hatch.
-	if err := ensureCodexMultiAgentConfig(filepath.Join(codexHome, "config.toml"), opts.CodexVersion, logger); err != nil {
-		logger.Warn("execenv: codex-home ensure multi-agent config failed", "error", err)
+	// Codex native multi-agent is enabled by default now that the platform
+	// records spawned subagent threads and drains them before the parent run
+	// settles. Setting MULTICA_CODEX_MULTI_AGENT to a falsy value opts out and
+	// writes the managed blocks that disable native multi-agent.
+	if !codexMultiAgentEnabled() {
+		if err := ensureCodexMultiAgentConfig(filepath.Join(codexHome, "config.toml"), opts.CodexVersion, logger); err != nil {
+			logger.Warn("execenv: codex-home ensure multi-agent config failed", "error", err)
+		}
 	}
 
 	// Disable Codex native auto-memory inside daemon-managed task sessions

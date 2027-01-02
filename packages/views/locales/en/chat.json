@@ -376,7 +376,25 @@
     "wakeup_preview": "Came back to report",
     "wakeup_active": "Waiting to report back",
     "stopped": "Reply stopped",
-    "failed_reason": "Reply failed · {{reason}}"
+    "failed_reason": "Reply failed · {{reason}}",
+    "subagent_threads_count": "{{count}} subagent threads",
+    "show_all_threads": "Show all subagent threads",
+    "show_active_threads": "Show running subagent threads only",
+    "expand_threads": "Expand subagent threads",
+    "collapse_threads": "Collapse subagent threads",
+    "chat_sessions": "Chat sessions",
+    "task_sessions": "Task sessions",
+    "filter_title": "Session filter",
+    "filter_active": "Unarchived",
+    "filter_all": "All",
+    "filter_running": "In progress",
+    "filter_archived": "Archived",
+    "filter_task_sessions": "Filter task sessions",
+    "no_task_sessions": "No task sessions for this filter",
+    "collapse_chat_section": "Collapse chat sessions",
+    "expand_chat_section": "Expand chat sessions",
+    "collapse_task_section": "Collapse task sessions",
+    "expand_task_section": "Expand task sessions"
   },
   "header": {
     "model_switch_failed": "Couldn’t switch model",
@@ -468,5 +486,9 @@
     "used": "Used {{tokens}} tokens",
     "window": "Window ≈ {{window}} tokens",
     "aria": "Context {{percent}}% full"
+  },
+  "run_transcript": {
+    "title": "Run transcript",
+    "live": "Running"
   }
 }

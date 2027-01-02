@@ -2463,7 +2463,11 @@ export function useRealtimeSync(
     };
     const invalidateSessionLists = () => {
       const id = getCurrentWsId();
-      if (id) qc.invalidateQueries({ queryKey: chatKeys.sessions(id) });
+      if (id) {
+        qc.invalidateQueries({ queryKey: chatKeys.sessions(id) });
+        qc.invalidateQueries({ queryKey: chatKeys.issueBindings(id) });
+        qc.invalidateQueries({ queryKey: chatKeys.threadTree(id) });
+      }
     };
 
     const unsubChatMessage = ws.on("chat:message", (p) => {
@@ -2588,9 +2592,14 @@ export function useRealtimeSync(
     // the complete queue shape.
     const unsubTaskQueued = ws.on("task:queued", (p) => {
       const payload = p as TaskQueuedPayload;
-      if (!payload.chat_session_id) return;
-      qc.invalidateQueries({ queryKey: chatKeys.pendingTask(payload.chat_session_id) });
+      if (payload.chat_session_id) {
+        qc.invalidateQueries({ queryKey: chatKeys.pendingTask(payload.chat_session_id) });
+      }
       invalidatePendingAggregate();
+      // Issue dispatches mint a fresh run session (issue_chat_session_id) with
+      // no chat_session_id; refresh bindings/sessions/threadTree so task detail
+      // and list rows immediately show the new conversation entry.
+      invalidateSessionLists();
     });
 
     // task:dispatch fires when the daemon claims the queued task. The daemon
@@ -2699,7 +2708,21 @@ export function useRealtimeSync(
 
     const unsubTaskCompleted = ws.on("task:completed", (p) => {
       const payload = p as TaskCompletedPayload;
-      if (!payload.chat_session_id) return; // issue tasks handled elsewhere
+      if (!payload.chat_session_id) {
+        // Issue runs carry no chat_session_id: their final reply lands in the
+        // run session (issue_chat_session_id) through MirrorCommentToChatSession,
+        // which publishes no chat event. Invalidate that session's message
+        // caches here so an open conversation window shows the mirrored reply
+        // without a manual refresh. Lenient check: older servers omit the field.
+        // task:failed / task:cancelled skip this — issue failures write system
+        // comments (excluded from mirroring) and cancellation snapshots are
+        // chat-task only, so neither produces a run-session message.
+        if (typeof payload.issue_chat_session_id === "string" && payload.issue_chat_session_id) {
+          invalidateChatMessageQueries(qc, payload.issue_chat_session_id);
+          invalidateSessionLists();
+        }
+        return; // remaining issue-task handling lives in the task-prefix onAny path
+      }
       chatWsLogger.info("task:completed (global, chat)", {
         task_id: payload.task_id,
         chat_session_id: payload.chat_session_id,
@@ -2770,6 +2793,8 @@ export function useRealtimeSync(
       if (payload.issue_id) {
         void refetchChatSessionsAfterCommit(qc, chatKeys.issueBindings(payload.workspace_id));
       }
+      // Run sessions and subagent threads appear in the three-level tree.
+      void refetchChatSessionsAfterCommit(qc, chatKeys.threadTree(payload.workspace_id));
     });
 
     // chat:session_updated fires after the creator renames, pins, or archives
@@ -2782,6 +2807,10 @@ export function useRealtimeSync(
       const id = getCurrentWsId();
       if (!id) return;
       applyChatSessionUpdatedToCache(qc, id, payload);
+      if (payload.title !== undefined || payload.status !== undefined) {
+        qc.invalidateQueries({ queryKey: chatKeys.threadTree(id) });
+        qc.invalidateQueries({ queryKey: chatKeys.issueBindings(id) });
+      }
     });
 
     // chat:session_deleted fires after a hard delete. The originating tab has
@@ -2797,6 +2826,8 @@ export function useRealtimeSync(
         const drop = (old?: { id: string }[]) =>
           old?.filter((s) => s.id !== payload.chat_session_id);
         qc.setQueryData(chatKeys.sessions(id), drop);
+        qc.invalidateQueries({ queryKey: chatKeys.threadTree(id) });
+        qc.invalidateQueries({ queryKey: chatKeys.issueBindings(id) });
       }
       qc.removeQueries({ queryKey: chatKeys.messages(payload.chat_session_id) });
       qc.removeQueries({ queryKey: chatKeys.pendingTask(payload.chat_session_id) });

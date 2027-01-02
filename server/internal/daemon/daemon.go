@@ -11082,6 +11082,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// families go through New. This is the single production boundary — the
 	// daemon never calls agent.New or agent.NewRuntime directly, so the two
 	// factories stay meaning exactly one thing each.
+	agentThreads := newAgentThreadReporter(d.client, task.ID, d.logger)
+	defer agentThreads.Drain()
 	backendConfig := agent.Config{
 		ExecutablePath: entry.Path,
 		LaunchPrefix:   profileFixedArgs,
@@ -11096,6 +11098,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		WarmPool:       taskWarmPool,
 
 		CodexInheritUserHooks: d.cfg.CodexInheritUserHooks && env.CodexHooksFallback == "",
+		OnAgentThread:         agentThreads.OnEvent,
 	}
 	if hermesOverlayActive {
 		// Retire an owner left by a crashed/interrupted daemon before it can

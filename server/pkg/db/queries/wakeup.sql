@@ -349,13 +349,38 @@ WITH enqueue_agent AS MATERIALIZED (
     WHERE a.id = sqlc.arg(agent_id)
       AND lock_task_owner_rows(a.id, sqlc.narg(issue_id), COALESCE(a.runtime_id, sqlc.narg(runtime_id)::uuid))
     FOR KEY SHARE OF a
+),
+-- One conversation per workflow-node run, matching CreateAgentTask.
+run_session AS MATERIALIZED (
+    INSERT INTO chat_session (
+        id, workspace_id, agent_id, creator_id, title, runtime_id,
+        is_agent_intro, explicitly_created_at, issue_id, project_id, model
+    )
+    SELECT
+        gen_random_uuid(),
+        i.workspace_id, enqueue_agent.id,
+        COALESCE(
+            sqlc.narg('originator_user_id')::uuid,
+            sqlc.narg('accountable_user_id')::uuid,
+            i.requester_user_id, i.creator_id
+        ),
+        left(i.title, 200), enqueue_agent.runtime_id,
+        FALSE, now(), i.id, i.project_id,
+        (SELECT cs.model FROM chat_session cs
+          WHERE cs.issue_id = i.id AND cs.model IS NOT NULL
+          ORDER BY cs.created_at DESC LIMIT 1)
+    FROM issue i
+    CROSS JOIN enqueue_agent
+    WHERE i.id = sqlc.narg(issue_id)
+      AND EXISTS (SELECT 1 FROM workspace w WHERE w.id = i.workspace_id FOR KEY SHARE)
+    RETURNING id
 )
 INSERT INTO agent_task_queue (
     agent_id, runtime_id, issue_id, status, priority, trigger_comment_id,
     coalesced_comment_ids, trigger_summary, force_fresh_session, is_leader_task, handoff_note,
     squad_id, usage_squad_id, context, originator_user_id, accountable_user_id, runtime_mcp_overlay, runtime_connected_apps,
     originator_source, delegated_from_task_id, rule_version_id, rerun_of_task_id, trigger_evidence_kind, trigger_evidence_ref_id,
-    workflow_step, id
+    workflow_step, id, issue_chat_session_id
 )
 SELECT
     sqlc.arg(agent_id), enqueue_agent.runtime_id, sqlc.narg(issue_id), 'queued', sqlc.arg(priority), sqlc.narg(trigger_comment_id),
@@ -389,7 +414,8 @@ SELECT
         (SELECT s.workflow_step FROM agent_task_queue s WHERE s.id = sqlc.narg(delegated_from_task_id) AND s.issue_id = sqlc.narg(issue_id)),
         (SELECT i.status FROM issue i WHERE i.id = sqlc.narg(issue_id))
     ),
-    COALESCE(sqlc.narg('id')::uuid, gen_random_uuid())
+    COALESCE(sqlc.narg('id')::uuid, gen_random_uuid()),
+    (SELECT id FROM run_session)
 FROM enqueue_agent
 WHERE sqlc.narg(trigger_comment_id)::uuid IS NULL OR EXISTS (
     SELECT 1 FROM comment

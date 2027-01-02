@@ -4147,13 +4147,8 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	issue := res.Issue
-	// Every task created with an agent gets exactly one bound conversation (8B/13A).
-	// A client-provided chat_session_model seeds that conversation's model override
-	// in the same pass so the daemon reads it when claiming the enqueued task.
-	if _, err := h.ensureIssueChatSession(r.Context(), issue, parseUUID(actualCreatorID),
-		strings.TrimSpace(req.ChatSessionModel)); err != nil {
-		slog.Warn("create issue chat session failed", append(logger.RequestAttrs(r), "issue_id", uuidToString(issue.ID), "error", err)...)
-	}
+	// Conversations are created per workflow-node run when the task is
+	// enqueued (CreateAgentTask), not when the issue is created.
 	slog.Info("issue created", append(logger.RequestAttrs(r), "issue_id", uuidToString(issue.ID), "title", issue.Title, "status", issue.Status, "workspace_id", workspaceID)...)
 
 	resp := issueToResponse(issue, prefix)

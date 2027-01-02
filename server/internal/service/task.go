@@ -1685,6 +1685,7 @@ func (s *TaskService) enqueueIssueTaskWithCommentPlan(ctx context.Context, issue
 		"agent_id", util.UUIDToString(issue.AssigneeID),
 		"force_fresh_session", forceFreshSession,
 	)
+	s.mirrorRunTriggerComments(ctx, task)
 	s.RecordHumanDelegation(ctx, attr)
 	if fireAt.Valid {
 		return task, nil
@@ -1698,6 +1699,39 @@ func (s *TaskService) enqueueIssueTaskWithCommentPlan(ctx context.Context, issue
 	s.broadcastTaskEvent(ctx, protocol.EventTaskQueued, task)
 	s.NotifyTaskEnqueued(ctx, task)
 	return task, nil
+}
+
+// mirrorRunTriggerComments aligns the triggering issue comment (and any
+// coalesced prompts) with the run's own 1:1 session. CreateComment mirrors
+// comments as they arrive, before this run has minted its session, so that
+// first mirror can land in another run's conversation; the explicit target
+// relocates it (or inserts it when absent). Non-fatal: the issue comment
+// itself is already committed.
+func (s *TaskService) mirrorRunTriggerComments(ctx context.Context, task db.AgentTaskQueue) {
+	if !task.IssueChatSessionID.Valid {
+		return
+	}
+	comments := make([]pgtype.UUID, 0, 1+len(task.CoalescedCommentIds))
+	if task.TriggerCommentID.Valid {
+		comments = append(comments, task.TriggerCommentID)
+	}
+	for _, id := range task.CoalescedCommentIds {
+		if id.Valid {
+			comments = append(comments, id)
+		}
+	}
+	for _, commentID := range comments {
+		if _, err := s.Queries.MirrorCommentToChatSession(ctx, db.MirrorCommentToChatSessionParams{
+			CommentID: commentID,
+			SessionID: task.IssueChatSessionID,
+		}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			slog.Warn("mirror trigger comment to run session failed",
+				"task_id", util.UUIDToString(task.ID),
+				"comment_id", util.UUIDToString(commentID),
+				"error", err,
+			)
+		}
+	}
 }
 
 // EnqueueTaskForMention creates a queued task for a mentioned agent on an issue.
@@ -1865,6 +1899,7 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 	}
 
 	slog.Info("mention task enqueued", "task_id", util.UUIDToString(task.ID), "issue_id", util.UUIDToString(issue.ID), "agent_id", util.UUIDToString(agentID), "is_leader_task", isLeader)
+	s.mirrorRunTriggerComments(ctx, task)
 	s.RecordHumanDelegation(ctx, attr)
 	if workflowHandoff {
 		s.publishDeferredWorkflowHandoff(ctx, task)
@@ -8903,6 +8938,11 @@ func taskEvent(eventType, workspaceID string, task db.AgentTaskQueue, extra ...m
 		chatSessionID := util.UUIDToString(task.ChatSessionID)
 		payload["chat_session_id"] = chatSessionID
 		e.ChatSessionID = chatSessionID
+	}
+	if task.IssueChatSessionID.Valid {
+		// Frontend caches the issue->session bindings with staleTime: Infinity;
+		// this hint tells it to refetch when a run mints a new conversation.
+		payload["issue_chat_session_id"] = util.UUIDToString(task.IssueChatSessionID)
 	}
 	// doc_id lets an open doc refresh its discussions' run status.
 	if task.DocID.Valid {

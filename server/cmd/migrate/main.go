@@ -170,6 +170,9 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"1074_chat_session_parent_idx":                              "idx_chat_session_parent_session",
+	"1072_chat_session_issue_runs_idx":                          "idx_chat_session_issue_runs",
+	"1069_agent_task_queue_thread_idx":                          "idx_agent_task_queue_agent_threads",
 	"1066_issue_workflow_id_idx":                                "issue_workflow_id_idx",
 	"1062_agent_task_queue_issue_chat_session_idx":              "idx_agent_task_queue_issue_chat_session",
 	"1061_chat_message_comment_id_idx":                          "idx_chat_message_comment",
@@ -566,6 +569,7 @@ var concurrentIndexCleanups = map[string]string{
 // the retry, while a bare CREATE would stay wedged on "already exists"; both
 // cases need direction-specific cleanup before the rollback can retry safely.
 var concurrentDownIndexCleanups = map[string]string{
+	"1070_chat_session_issue_unique_drop":                   "idx_chat_session_issue",
 	"1052_drop_agent_task_queue_claim_candidates_index":     "idx_agent_task_queue_claim_candidates",
 	"885_drop_redundant_agent_task_queue_issue_id_index":    "idx_agent_task_queue_issue_id",
 	"886_drop_redundant_issue_project_index":                "idx_issue_project",

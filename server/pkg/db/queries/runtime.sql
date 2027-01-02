@@ -383,6 +383,7 @@ WITH victims AS (
   FROM agent_task_queue task
   JOIN agent_runtime runtime ON runtime.id = task.runtime_id
   WHERE task.status IN ('dispatched', 'running', 'waiting_local_directory')
+    AND task.task_kind = 'turn'
     AND runtime.status = 'offline'
     AND COALESCE(runtime.last_seen_at, runtime.updated_at) <
         now() - make_interval(secs => @reconnect_grace_secs::double precision)
@@ -851,7 +852,8 @@ SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg('runtime_id')::uuid::text
 -- CountRunningTasks (per agent). Served by the partial index
 -- idx_agent_task_queue_runtime_active (migration 606).
 SELECT count(*) FROM agent_task_queue
-WHERE runtime_id = $1 AND status IN ('dispatched', 'running', 'waiting_local_directory');
+WHERE runtime_id = $1 AND task_kind = 'turn'
+  AND status IN ('dispatched', 'running', 'waiting_local_directory');
 
 -- name: MergeAgentRuntimeCLIToolsByDaemon :execrows
 -- Updates metadata.cli_tools on every runtime hosted by the same daemon in a

@@ -42,6 +42,7 @@ import { canRetryRun, RetryRunButton } from "./retry-run-button";
 import { TaskStatusIcon } from "./task-status-icon";
 import { useFormatSpend, useStatusLabel, useTriggerText } from "./task-run-labels";
 import { WakeupRunLabel } from "./wakeup-source-chip";
+import { RunSessionLink } from "../../chat/components/run-session-link";
 
 // Sidebar summary: total spend in the header, active runs and recent history.
 // Totals, charts and full history live in the Runs dialog.
@@ -176,10 +177,12 @@ export function ExecutionLogSection({
         title={t(($) => $.execution_log.section)} open={open} onOpenChange={setOpen}
         count={activeTasks.length + pastTasks.length}
         countWhenOpen={hiddenCount > 0}
-        actions={<IconButton size="icon-xs" onClick={openRuns}
-          label={[t(($) => $.execution_log.open_timeline), hiddenCount > 0 ? t(($) => $.execution_log.more_runs, { count: hiddenCount }) : null].filter(Boolean).join(" · ")}>
-          <Maximize2 />
-        </IconButton>}
+        actions={
+          <IconButton size="icon-xs" onClick={openRuns}
+            label={[t(($) => $.execution_log.open_timeline), hiddenCount > 0 ? t(($) => $.execution_log.more_runs, { count: hiddenCount }) : null].filter(Boolean).join(" · ")}>
+            <Maximize2 />
+          </IconButton>
+        }
         status={status}
       />
       <IssueSidebarCollapsible open={open}>
@@ -361,6 +364,9 @@ export function ActiveTaskRow({
           <span className={`${tone} min-w-0 truncate`}>{label}</span>
         )}
       </RowStatus>
+      {/* Always visible (not inside the hover-only RowActions): every run's
+          conversation must be reachable without hovering on desktop. */}
+      <RunSessionLink sessionId={task.issue_chat_session_id} />
       <RowActions>
         {showTranscript && (
           <TranscriptButton
@@ -522,6 +528,7 @@ function PastRow({ task, issueId, showIssue = false }: { task: AgentTask; issueI
               <span className="text-faint-foreground">—</span>
             )}
           </RowStatus>
+          <RunSessionLink sessionId={task.issue_chat_session_id} />
           <RowActions>
             <TranscriptButton task={task} agentName="" title={t(($) => $.execution_log.transcript_tooltip)} />
             {canRetryRun(task) && <RetryRunButton task={task} issueId={issueId} />}

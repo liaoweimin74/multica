@@ -368,7 +368,25 @@
     "wakeup_preview": "回来汇报",
     "wakeup_active": "等待回来汇报",
     "stopped": "已停止回复",
-    "failed_reason": "回复失败 · {{reason}}"
+    "failed_reason": "回复失败 · {{reason}}",
+    "subagent_threads_count": "{{count}} 个子会话",
+    "show_all_threads": "显示全部子会话",
+    "show_active_threads": "仅显示运行中的子会话",
+    "expand_threads": "展开子会话",
+    "collapse_threads": "收起子会话",
+    "chat_sessions": "聊天会话",
+    "task_sessions": "任务会话",
+    "filter_title": "会话筛选",
+    "filter_active": "未归档",
+    "filter_all": "所有",
+    "filter_running": "进行中",
+    "filter_archived": "已归档",
+    "filter_task_sessions": "筛选任务会话",
+    "no_task_sessions": "当前筛选下没有任务会话",
+    "collapse_chat_section": "收起聊天会话",
+    "expand_chat_section": "展开聊天会话",
+    "collapse_task_section": "收起任务会话",
+    "expand_task_section": "展开任务会话"
   },
   "header": {
     "model_switch_failed": "切换模型失败",
@@ -460,5 +478,9 @@
     "used": "已占用 {{tokens}} tokens",
     "window": "窗口约 {{window}} tokens",
     "aria": "上下文已占用 {{percent}}%"
+  },
+  "run_transcript": {
+    "title": "执行轨迹",
+    "live": "运行中"
   }
 }

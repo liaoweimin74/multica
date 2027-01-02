@@ -231,35 +231,12 @@ func (h *Handler) rerunIssueTaskForModelSwitch(ctx context.Context, task db.Agen
 	return err
 }
 
-// ensureIssueChatSession creates the unique chat session bound to an issue when
-// the issue is assigned to an agent at creation. It is idempotent: an existing
-// binding is kept (8B/13A, no rebinding). A non-empty model seeds the session's
-// model override so the enqueued task claims it (session override > agent model).
-func (h *Handler) ensureIssueChatSession(ctx context.Context, issue db.Issue, creatorID pgtype.UUID, model string) (db.ChatSession, error) {
-	if !issue.AssigneeType.Valid || issue.AssigneeType.String != "agent" || !issue.AssigneeID.Valid {
-		return db.ChatSession{}, nil
-	}
-	return h.createIssueChatSession(ctx, issue, creatorID, model)
-}
-
-// createIssueChatSession is the single writer for issue-bound conversations.
-// Callers have already verified that the creator can invoke the agent.
+// createIssueChatSession mints a fresh run conversation for an issue and
+// publishes chat:session_created so other tabs/devices refresh their session
+// list and issue->session binding cache. Routine task dispatch creates the
+// session atomically inside CreateAgentTask; this helper is used by explicit
+// session-creation flows.
 func (h *Handler) createIssueChatSession(ctx context.Context, issue db.Issue, creatorID pgtype.UUID, model string) (db.ChatSession, error) {
-	if existing, err := h.Queries.GetChatSessionByIssue(ctx, issue.ID); err == nil {
-		if model != "" {
-			updated, mErr := h.Queries.SetChatSessionModel(ctx, db.SetChatSessionModelParams{
-				ID:    existing.ID,
-				Model: pgtype.Text{String: model, Valid: true},
-			})
-			if mErr != nil {
-				return db.ChatSession{}, mErr
-			}
-			existing = updated
-		}
-		return existing, nil
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return db.ChatSession{}, err
-	}
 	title := issue.Title
 	if len([]rune(title)) > 200 {
 		title = string([]rune(title)[:200])
@@ -306,13 +283,6 @@ func (h *Handler) createIssueChatSession(ctx context.Context, issue db.Issue, cr
 		if err != nil {
 			return db.ChatSession{}, err
 		}
-	}
-	// Stamp any already-enqueued issue tasks for this issue with the binding.
-	if _, err := qtx.SetIssueChatSessionIDForIssueTasks(ctx, db.SetIssueChatSessionIDForIssueTasksParams{
-		IssueChatSessionID: session.ID,
-		IssueID:            issue.ID,
-	}); err != nil {
-		return db.ChatSession{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return db.ChatSession{}, err

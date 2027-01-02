@@ -3718,6 +3718,7 @@ env_key = "OLD_API_KEY"
 	if err := os.WriteFile(filepath.Join(sharedHome, "instructions.md"), []byte("old instructions"), 0o644); err != nil {
 		t.Fatalf("seed shared instructions.md: %v", err)
 	}
+	t.Setenv(MulticaCodexMultiAgentEnv, "0")
 	t.Setenv("CODEX_HOME", sharedHome)
 
 	codexHome := filepath.Join(t.TempDir(), "codex-home")
@@ -3825,6 +3826,7 @@ env_key = "OLD_API_KEY"
 	if err := os.WriteFile(filepath.Join(sharedHome, "instructions.md"), []byte("old instructions"), 0o644); err != nil {
 		t.Fatalf("seed shared instructions.md: %v", err)
 	}
+	t.Setenv(MulticaCodexMultiAgentEnv, "0")
 	t.Setenv("CODEX_HOME", sharedHome)
 
 	codexHome := filepath.Join(t.TempDir(), "codex-home")

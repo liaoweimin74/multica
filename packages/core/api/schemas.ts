@@ -2887,6 +2887,7 @@ export const AgentTaskSchema = z.object({
   failure_reason: z.string().optional(),
   created_at: z.string().default(""),
   chat_session_id: z.string().optional(),
+  issue_chat_session_id: z.string().optional().catch(undefined),
   autopilot_run_id: z.string().optional(),
   squad_id: z.string().optional().catch(undefined),
   is_leader_task: z.boolean().optional().catch(undefined),
@@ -3149,6 +3150,47 @@ export const IssueChatSessionBindingSchema = z.object({
 export const IssueChatSessionBindingListSchema = z
   .array(IssueChatSessionBindingSchema)
   .default([]);
+
+// Three-level chat tree: issue -> run session -> subagent thread.
+const ChatThreadTreeRunSchema = z.object({
+  session_id: z.string(),
+  title: z.string().default(""),
+  issue_id: z.string(),
+  issue_title: z.string().default(""),
+  issue_number: z.number().default(0),
+  run_task_id: z.string().default(""),
+  run_status: z.string().default(""),
+  workflow_step: z.string().nullable().optional(),
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+  run_completed_at: z.string().nullable().optional(),
+}).loose();
+
+const ChatThreadTreeThreadSchema = z.object({
+  thread_task_id: z.string(),
+  parent_task_id: z.string(),
+  chat_session_id: z.string(),
+  title: z.string().default(""),
+  status: z.string().default(""),
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+  completed_at: z.string().nullable().optional(),
+  unread_count: z.number().default(0),
+  agent_id: z.string().default(""),
+  runtime_id: z.string().default(""),
+  creator_id: z.string().default(""),
+  session_status: z.string().default("active"),
+  can_send: z.boolean().default(false),
+}).loose();
+
+export const ChatThreadTreeResponseSchema = z.object({
+  runs: z.array(ChatThreadTreeRunSchema).default([]),
+  threads: z.array(ChatThreadTreeThreadSchema).default([]),
+}).loose();
+
+export type ChatThreadTreeResponse = z.infer<typeof ChatThreadTreeResponseSchema>;
+export type ChatThreadTreeRun = ChatThreadTreeResponse["runs"][number];
+export type ChatThreadTreeThread = ChatThreadTreeResponse["threads"][number];
 
 // Deferred-cancellation draft restores
 // (`GET /api/chat/sessions/{id}/draft-restores`, #5219) feed the composer

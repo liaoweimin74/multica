@@ -392,7 +392,25 @@
     "wakeup_preview": "Вернулся с отчётом",
     "wakeup_active": "Ждёт, чтобы вернуться с отчётом",
     "stopped": "Ответ остановлен",
-    "failed_reason": "Ошибка ответа · {{reason}}"
+    "failed_reason": "Ошибка ответа · {{reason}}",
+    "subagent_threads_count": "Потоки субагентов: {{count}}",
+    "show_all_threads": "Показать все потоки субагентов",
+    "show_active_threads": "Показать только запущенные потоки субагентов",
+    "expand_threads": "Развернуть потоки субагентов",
+    "collapse_threads": "Свернуть потоки субагентов",
+    "chat_sessions": "Чаты",
+    "task_sessions": "Сессии задач",
+    "filter_title": "Фильтр сессий",
+    "filter_active": "Не в архиве",
+    "filter_all": "Все",
+    "filter_running": "В работе",
+    "filter_archived": "Архив",
+    "filter_task_sessions": "Фильтр сессий задач",
+    "no_task_sessions": "Нет сессий задач для этого фильтра",
+    "collapse_chat_section": "Свернуть чаты",
+    "expand_chat_section": "Развернуть чаты",
+    "collapse_task_section": "Свернуть сессии задач",
+    "expand_task_section": "Развернуть сессии задач"
   },
   "header": {
     "model_switch_failed": "Не удалось сменить модель",
@@ -484,5 +502,9 @@
     "used": "Использовано {{tokens}} tokens",
     "window": "Окно ≈ {{window}} tokens",
     "aria": "Контекст заполнен на {{percent}}%"
+  },
+  "run_transcript": {
+    "title": "Ход выполнения",
+    "live": "Выполняется"
   }
 }
