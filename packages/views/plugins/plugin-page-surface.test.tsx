@@ -16,23 +16,43 @@ const data = vi.hoisted(() => ({
   flagEnabled: true,
   desktop: false,
   pathname: "/acme/issues",
+  isGuest: false,
+  memberLoading: false,
+  gateEnabled: true,
+  queries: [] as Array<{ queryKey?: readonly unknown[]; enabled?: boolean }>,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey?: readonly unknown[] }) =>
-    options?.queryKey?.[0] === "surface"
+  useQuery: (options: { queryKey?: readonly unknown[]; enabled?: boolean }) => {
+    data.queries.push(options);
+    // A disabled query yields no data, like the real client.
+    if (options?.enabled === false) return { data: undefined, isLoading: false, isError: false };
+    return options?.queryKey?.[0] === "surface"
       ? { data: data.launch, isPending: false, isError: data.launch === null }
-      : { data: data.installed, isLoading: false, isError: false },
+      : { data: data.installed, isLoading: false, isError: false };
+  },
 }));
 vi.mock("@multica/core/plugins", () => ({
   pluginInstallationsOptions: () => ({ queryKey: ["plugins"] }),
   pluginSurfaceLaunchOptions: () => ({ queryKey: ["surface"] }),
+  usePluginInstallationsEnabled: () => data.flagEnabled && data.gateEnabled,
 }));
 vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: "workspace-1", name: "Acme", slug: "acme" }),
   useWorkspaceSlug: () => "acme",
   pluginPagePath: (slug: string, key: string, surface: string) =>
     `/${slug}/plugins/${key}/${surface}`,
+}));
+vi.mock("@multica/core/permissions", () => ({
+  useCurrentMember: () => ({
+    userId: "u-1",
+    role: data.isGuest ? "guest" : "member",
+    member: null,
+    isLoading: data.memberLoading,
+    isError: false,
+    isFetching: false,
+    refetch: async () => null,
+  }),
 }));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => data.flagEnabled }));
 vi.mock("../platform/local-directory", () => ({ isDesktopShell: () => data.desktop }));
@@ -118,6 +138,10 @@ describe("PluginPageSidebarSection", () => {
     data.flagEnabled = true;
     data.desktop = false;
     data.pathname = "/acme/issues";
+    data.isGuest = false;
+    data.memberLoading = false;
+    data.gateEnabled = true;
+    data.queries.length = 0;
   });
 
   it("lists enabled page surfaces with links to their workspace routes", () => {
@@ -151,6 +175,54 @@ describe("PluginPageSidebarSection", () => {
     data.installed.plugins = [installation()];
     const { container } = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("renders nothing for a guest", () => {
+    data.installed.plugins = [installation()];
+    data.isGuest = true;
+    const { container } = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
+  });
+
+  it("does not fetch plugin installations for a guest", () => {
+    data.installed.plugins = [installation()];
+    data.isGuest = true;
+    const { container } = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    expect(container).toBeEmptyDOMElement();
+    const installationsQueries = data.queries.filter(
+      (call) => call.queryKey?.[0] === "plugins",
+    );
+    expect(installationsQueries.length).toBeGreaterThan(0);
+    expect(installationsQueries.every((call) => call.enabled === false)).toBe(true);
+  });
+
+  // The shared installations gate (core) is tested on its own; here the
+  // combination matters: the sidebar section's own guest hold and the gate
+  // must be ANDed, so either one being off keeps the request down.
+  it("combines its guest hold with the shared installations gate", () => {
+    data.installed.plugins = [installation()];
+    data.isGuest = false;
+
+    data.gateEnabled = false;
+    const held = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    expect(held.container).toBeEmptyDOMElement();
+    expect(
+      data.queries
+        .filter((call) => call.queryKey?.[0] === "plugins")
+        .every((call) => call.enabled === false),
+    ).toBe(true);
+    held.unmount();
+
+    data.queries.length = 0;
+    data.gateEnabled = true;
+    render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    expect(
+      data.queries
+        .filter((call) => call.queryKey?.[0] === "plugins")
+        .every((call) => call.enabled === true),
+    ).toBe(true);
+    expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   });
 });
 

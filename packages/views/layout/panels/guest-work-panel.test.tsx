@@ -8,6 +8,7 @@ import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
 import { useSidebarTreeStore } from "@multica/core/issues/stores/sidebar-tree-store";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { InboxItem, Issue, Project } from "@multica/core/types";
+import { signInForTest } from "../../test/session";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { GuestWorkPanel } from "./guest-work-panel";
@@ -118,6 +119,7 @@ function renderPanel(initialPath: string, inbox: InboxItem[]) {
 const inInbox = () => document.querySelector('[data-sidebar-list="inbox"]') as HTMLElement;
 
 beforeEach(() => {
+  signInForTest({ userId: "guest-user" });
   useSidebarTreeStore.setState({ inboxCollapsed: false });
   useInboxSelectionStore.setState({
     heldRows: {},

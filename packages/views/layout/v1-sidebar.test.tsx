@@ -155,6 +155,9 @@ vi.mock("@multica/core/paths", () => ({
     name: "Acme",
     feature_flags: { multica_v1: true },
   }),
+  useWorkspaceSlug: () => "acme",
+  pluginPagePath: (slug: string, key: string, surface: string) =>
+    `/${slug}/plugins/${key}/${surface}`,
   useWorkspacePaths: () => ({
     inbox: () => "/acme/inbox",
     chat: () => "/acme/chat",

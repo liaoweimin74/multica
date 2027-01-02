@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useFeatureEnabled } from "@multica/core/config";
 import { PLUGINS_V1_FLAG } from "@multica/core/feature-flags";
 import { useCurrentWorkspace } from "@multica/core/paths";
-import { pluginInstallationsOptions } from "@multica/core/plugins";
+import { pluginInstallationsOptions, usePluginInstallationsEnabled } from "@multica/core/plugins";
 import { useT } from "../i18n";
 import { isDesktopShell } from "../platform/local-directory";
 import { ObjectSection } from "../layout/object-page";
@@ -33,8 +33,10 @@ export function PluginProjectOverviewSection({ readOnly = false }: { readOnly?: 
   const { data } = useQuery({
     ...pluginInstallationsOptions(wsId),
     // Guests do not get the installations list — the query would 403 — and
-    // their branch never renders this section anyway.
-    enabled: pluginsEnabled && wsId.length > 0 && !readOnly,
+    // their branch never renders this section anyway. The shared gate also
+    // holds the read until the membership settles and keeps it off for an
+    // established guest; `readOnly` covers a guest viewing through props.
+    enabled: usePluginInstallationsEnabled() && !readOnly,
   });
 
   const sections = useMemo(() => {

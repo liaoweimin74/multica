@@ -23,6 +23,7 @@ vi.mock("@multica/core/plugins", () => ({
   // Deterministic keys: the launch payload is seeded into the QueryClient.
   pluginInstallationsOptions: () => ({ queryKey: ["plugins", "installed"] }),
   pluginSurfaceLaunchOptions: () => ({ queryKey: ["surface"] }),
+  usePluginInstallationsEnabled: () => true,
 }));
 vi.mock("../../platform/local-directory", () => ({ isDesktopShell: () => false }));
 vi.mock("../../layout/object-page", () => ({

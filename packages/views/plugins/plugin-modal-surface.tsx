@@ -6,7 +6,7 @@ import { Plug } from "@multica/ui/icons";
 import { useFeatureEnabled } from "@multica/core/config";
 import { PLUGINS_V1_FLAG } from "@multica/core/feature-flags";
 import { useCurrentWorkspace } from "@multica/core/paths";
-import { pluginInstallationsOptions } from "@multica/core/plugins";
+import { pluginInstallationsOptions, usePluginInstallationsEnabled } from "@multica/core/plugins";
 import type { PluginInstallation, PluginSurface } from "@multica/core/types";
 import {
   Dialog,
@@ -60,7 +60,7 @@ export function usePluginModalSurfaces(): PluginModalTarget[] {
   const wsId = useCurrentWorkspace()?.id ?? "";
   const { data } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0,
+    enabled: usePluginInstallationsEnabled(),
   });
 
   return useMemo(

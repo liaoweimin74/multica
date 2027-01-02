@@ -18,6 +18,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("@multica/core/plugins", () => ({
   pluginInstallationsOptions: () => ({ queryKey: ["plugins"] }),
+  usePluginInstallationsEnabled: () => data.flagEnabled,
 }));
 vi.mock("@multica/core/paths", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/paths")>()),

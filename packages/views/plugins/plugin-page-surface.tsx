@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useFeatureEnabled } from "@multica/core/config";
 import { PLUGINS_V1_FLAG } from "@multica/core/feature-flags";
 import { useCurrentWorkspace } from "@multica/core/paths";
-import { pluginInstallationsOptions } from "@multica/core/plugins";
+import { pluginInstallationsOptions, usePluginInstallationsEnabled } from "@multica/core/plugins";
 import type { PluginInstallation, PluginSurface } from "@multica/core/types";
 import { useT } from "../i18n";
 import { isDesktopShell } from "../platform/local-directory";
@@ -57,17 +57,18 @@ export function pluginPageTargetFor(
  * The client filter is presentation; the launch API still refuses disabled
  * installations and surfaces.
  */
-export function usePluginPageTargets(): PluginPageTarget[] {
-  const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
+export function usePluginPageTargets(options: { enabled?: boolean } = {}): PluginPageTarget[] {
   const wsId = useCurrentWorkspace()?.id ?? "";
   const platform = isDesktopShell() ? "desktop" : "web";
+  const enabled = options.enabled ?? true;
+  const installationsEnabled = usePluginInstallationsEnabled();
   const { data } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0,
+    enabled: enabled && installationsEnabled,
   });
   return useMemo(
-    () => (pluginsEnabled ? collectPluginPageTargets(data?.plugins ?? [], platform) : []),
-    [data, pluginsEnabled, platform],
+    () => (installationsEnabled ? collectPluginPageTargets(data?.plugins ?? [], platform) : []),
+    [data, installationsEnabled, platform],
   );
 }
 
@@ -88,9 +89,10 @@ export function PluginPageSurface({ wsId, pluginKey, surfaceKey }: PluginPageSur
   const { t } = useT("issues");
   const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
   const platform = isDesktopShell() ? "desktop" : "web";
+  const installationsEnabled = usePluginInstallationsEnabled();
   const { data } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0,
+    enabled: installationsEnabled,
   });
   const target = useMemo(
     () => pluginsEnabled

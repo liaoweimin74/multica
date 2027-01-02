@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { useFeatureEnabled } from "@multica/core/config";
 import { PLUGINS_V1_FLAG } from "@multica/core/feature-flags";
 import { useCurrentWorkspace } from "@multica/core/paths";
-import { pluginInstallationsOptions, useInvokePluginHook } from "@multica/core/plugins";
+import { pluginInstallationsOptions, usePluginInstallationsEnabled, useInvokePluginHook } from "@multica/core/plugins";
 import type { PluginHook, PluginInstallation } from "@multica/core/types";
 import { useT } from "../i18n";
 
@@ -59,7 +59,7 @@ export function usePluginHookActions(): PluginHookAction[] {
   const wsId = useCurrentWorkspace()?.id ?? "";
   const { data } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0,
+    enabled: usePluginInstallationsEnabled(),
   });
 
   return useMemo(

@@ -11,9 +11,8 @@ import {
   workspaceListOptions,
 } from "./queries";
 import { resolvePublicFileUrl } from "./avatar-url";
-import { useFeatureEnabled } from "../config";
-import { PLUGINS_V1_FLAG } from "../feature-flags";
-import { pluginInstallationsOptions } from "../plugins";
+import { pluginInstallationsOptions } from "../plugins/queries";
+import { usePluginInstallationsEnabled } from "../plugins/installations-gate";
 
 // Stable empties for the still-loading directory queries. A fresh `= []`
 // default allocates a new array on every render while `data` is undefined,
@@ -99,12 +98,14 @@ export function useActorName() {
   const members = memberData ?? EMPTY_MEMBERS;
   const agents = agentData ?? EMPTY_AGENTS;
   const squads = squadData ?? EMPTY_SQUADS;
-  // Only for naming a plugin-authored row. Gated on the flag so a workspace
-  // without plugins does not fetch a list it can never render an author from.
-  const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
+  // Only for naming a plugin-authored row. The shared gate holds the read
+  // until the membership settles and keeps it off for a guest (MUL-9420) —
+  // the server refuses the list to guests, so issuing it only produces 403
+  // noise — while a settled non-guest fetches as before.
+  const installationsEnabled = usePluginInstallationsEnabled();
   const { data: pluginData, isLoading: pluginLoading } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0,
+    enabled: installationsEnabled,
   });
 
   const getMemberName = useCallback((userId: string) => {

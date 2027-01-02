@@ -4,13 +4,13 @@ import { useState, type ComponentProps } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useFeatureEnabled } from "@multica/core/config";
 import { issueAppCallsOptions } from "@multica/core/connected-apps";
-import { COMPOSIO_MCP_APPS_FLAG, PLUGINS_V1_FLAG } from "@multica/core/feature-flags";
+import { COMPOSIO_MCP_APPS_FLAG } from "@multica/core/feature-flags";
 import { issuePullRequestsOptions } from "@multica/core/github";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueWakeupsOptions } from "@multica/core/issues";
 import { childIssuesOptions, issueDuplicatesOptions, issueEnvironmentsOptions, issueTasksOptions } from "@multica/core/issues/queries";
 import { useExecutionLogStore, type IssueSidebarSection } from "@multica/core/issues/stores";
-import { pluginInstallationsOptions } from "@multica/core/plugins";
+import { pluginInstallationsOptions, usePluginInstallationsEnabled } from "@multica/core/plugins";
 import { quickActionListOptions } from "@multica/core/quick-actions";
 import { IssueSidebarSections } from "./issue-sidebar-settings";
 
@@ -38,11 +38,10 @@ export function IssueSidebarSectionsInOrder({
 }) {
   const wsId = useWorkspaceId();
   const shown = (section: IssueSidebarSection) => props.available.includes(section);
-  const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
   const appsEnabled = useFeatureEnabled(COMPOSIO_MCP_APPS_FLAG, false);
   const quickActions = useQuery({ ...quickActionListOptions(wsId), enabled: shown("quick_actions") });
   const wakeups = useQuery({ ...issueWakeupsOptions(wsId, issueId), enabled: shown("wakeups") });
-  const plugins = useQuery({ ...pluginInstallationsOptions(wsId), enabled: pluginsEnabled && shown("plugins") });
+  const plugins = useQuery({ ...pluginInstallationsOptions(wsId), enabled: usePluginInstallationsEnabled() && shown("plugins") });
   const duplicates = useQuery({ ...issueDuplicatesOptions(wsId, issueId), enabled: shown("relations") });
   const pullRequests = useQuery({ ...issuePullRequestsOptions(issueId), enabled: shown("pull_requests") });
   const environments = useQuery({ ...issueEnvironmentsOptions(wsId, issueId), enabled: shown("environments") });
