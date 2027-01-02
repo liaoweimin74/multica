@@ -25,6 +25,7 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@multica/core/plugins", () => ({
   pluginInstallationsOptions: () => ({ queryKey: ["plugins"] }),
   pluginSurfaceLaunchOptions: () => ({ queryKey: ["surface"] }),
+  usePluginInstallationsEnabled: () => true,
 }));
 vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: "workspace-1", name: "Acme", slug: "acme" }),

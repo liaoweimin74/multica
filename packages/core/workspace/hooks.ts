@@ -4,7 +4,6 @@ import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Agent, MemberWithUser, Squad, Workspace } from "../types";
 import { useWorkspaceId } from "../hooks";
-import { useAuthStore } from "../auth";
 import {
   memberListOptions,
   agentListOptions,
@@ -12,9 +11,8 @@ import {
   workspaceListOptions,
 } from "./queries";
 import { resolvePublicFileUrl } from "./avatar-url";
-import { useFeatureEnabled } from "../config";
-import { PLUGINS_V1_FLAG } from "../feature-flags";
-import { pluginInstallationsOptions } from "../plugins";
+import { pluginInstallationsOptions } from "../plugins/queries";
+import { usePluginInstallationsEnabled } from "../plugins/installations-gate";
 
 // Stable empties for the still-loading directory queries. A fresh `= []`
 // default allocates a new array on every render while `data` is undefined,
@@ -94,24 +92,20 @@ export function buildActorNameResolver(directories: {
 
 export function useActorName() {
   const wsId = useWorkspaceId();
-  const userId = useAuthStore((s) => s.user?.id ?? null);
   const { data: memberData, isLoading: memberLoading } = useQuery(memberListOptions(wsId));
   const { data: agentData, isLoading: agentLoading } = useQuery(agentListOptions(wsId));
   const { data: squadData, isLoading: squadLoading } = useQuery(squadListOptions(wsId));
   const members = memberData ?? EMPTY_MEMBERS;
   const agents = agentData ?? EMPTY_AGENTS;
   const squads = squadData ?? EMPTY_SQUADS;
-  // Only for naming a plugin-authored row. Gated on the flag so a workspace
-  // without plugins does not fetch a list it can never render an author from,
-  // and held until the membership settles so a guest (MUL-9420) never issues
-  // the request the server refuses — once settled, a non-guest fetches as
-  // before, and an errored member read clears `isLoading` so naming is not
-  // permanently stuck without plugins.
-  const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
-  const guest = !!memberData?.some((m) => m.user_id === userId && m.role === "guest");
+  // Only for naming a plugin-authored row. The shared gate holds the read
+  // until the membership settles and keeps it off for a guest (MUL-9420) —
+  // the server refuses the list to guests, so issuing it only produces 403
+  // noise — while a settled non-guest fetches as before.
+  const installationsEnabled = usePluginInstallationsEnabled();
   const { data: pluginData, isLoading: pluginLoading } = useQuery({
     ...pluginInstallationsOptions(wsId),
-    enabled: pluginsEnabled && wsId.length > 0 && !memberLoading && !guest,
+    enabled: installationsEnabled,
   });
 
   const getMemberName = useCallback((userId: string) => {

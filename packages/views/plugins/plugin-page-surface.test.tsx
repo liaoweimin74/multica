@@ -18,6 +18,7 @@ const data = vi.hoisted(() => ({
   pathname: "/acme/issues",
   isGuest: false,
   memberLoading: false,
+  gateEnabled: true,
   queries: [] as Array<{ queryKey?: readonly unknown[]; enabled?: boolean }>,
 }));
 
@@ -34,6 +35,7 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@multica/core/plugins", () => ({
   pluginInstallationsOptions: () => ({ queryKey: ["plugins"] }),
   pluginSurfaceLaunchOptions: () => ({ queryKey: ["surface"] }),
+  usePluginInstallationsEnabled: () => data.flagEnabled && data.gateEnabled,
 }));
 vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: "workspace-1", name: "Acme", slug: "acme" }),
@@ -138,6 +140,7 @@ describe("PluginPageSidebarSection", () => {
     data.pathname = "/acme/issues";
     data.isGuest = false;
     data.memberLoading = false;
+    data.gateEnabled = true;
     data.queries.length = 0;
   });
 
@@ -194,23 +197,31 @@ describe("PluginPageSidebarSection", () => {
     expect(installationsQueries.every((call) => call.enabled === false)).toBe(true);
   });
 
-  it("waits for the membership to settle before fetching, then fetches once it is known", () => {
+  // The shared installations gate (core) is tested on its own; here the
+  // combination matters: the sidebar section's own guest hold and the gate
+  // must be ANDed, so either one being off keeps the request down.
+  it("combines its guest hold with the shared installations gate", () => {
     data.installed.plugins = [installation()];
-    data.memberLoading = true;
-    const pending = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
-    expect(pending.container).toBeEmptyDOMElement();
-    const whileLoading = data.queries.filter((call) => call.queryKey?.[0] === "plugins");
-    expect(whileLoading.length).toBeGreaterThan(0);
-    expect(whileLoading.every((call) => call.enabled === false)).toBe(true);
-    pending.unmount();
+    data.isGuest = false;
 
-    // Settled as a non-guest: the query is no longer held back.
+    data.gateEnabled = false;
+    const held = render(<PluginPageSidebarSection />, { wrapper: Wrapper });
+    expect(held.container).toBeEmptyDOMElement();
+    expect(
+      data.queries
+        .filter((call) => call.queryKey?.[0] === "plugins")
+        .every((call) => call.enabled === false),
+    ).toBe(true);
+    held.unmount();
+
     data.queries.length = 0;
-    data.memberLoading = false;
+    data.gateEnabled = true;
     render(<PluginPageSidebarSection />, { wrapper: Wrapper });
-    const afterSettle = data.queries.filter((call) => call.queryKey?.[0] === "plugins");
-    expect(afterSettle.length).toBeGreaterThan(0);
-    expect(afterSettle.every((call) => call.enabled === true)).toBe(true);
+    expect(
+      data.queries
+        .filter((call) => call.queryKey?.[0] === "plugins")
+        .every((call) => call.enabled === true),
+    ).toBe(true);
     expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   });
 });

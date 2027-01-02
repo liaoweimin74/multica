@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { pluginInstallationsOptions } from "@multica/core/plugins";
+import { pluginInstallationsOptions, usePluginInstallationsEnabled } from "@multica/core/plugins";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { useFeatureEnabled } from "@multica/core/config";
 import { PLUGINS_V1_FLAG } from "@multica/core/feature-flags";
@@ -28,7 +28,7 @@ export function PluginPanelSection({ issueId }: { issueId: string }) {
   const wsId = workspace?.id ?? "";
   const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
 
-  const { data } = useQuery({ ...pluginInstallationsOptions(wsId), enabled: pluginsEnabled && wsId.length > 0 });
+  const { data } = useQuery({ ...pluginInstallationsOptions(wsId), enabled: usePluginInstallationsEnabled() });
 
   const panels = useMemo(() => {
     const installations = data?.plugins ?? [];

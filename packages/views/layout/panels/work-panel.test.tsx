@@ -30,6 +30,7 @@ import type {
   PinnedItem,
   Project,
 } from "@multica/core/types";
+import { signInForTest } from "../../test/session";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { KeptRowsRelease, WorkPanel } from "./work-panel";
@@ -67,6 +68,7 @@ vi.mock("@multica/core/plugins", () => ({
     queryKey: ["plugin-installations", "ws-1"],
     queryFn: () => Promise.resolve({ plugins: pluginState.plugins }),
   }),
+  usePluginInstallationsEnabled: () => true,
 }));
 vi.mock("../../issue-views/use-view-actions", () => ({ useIssueViewActions: () => actions }));
 vi.mock("../../issue-views/delete-view-dialog", () => ({ DeleteViewDialog: () => null }));
@@ -296,6 +298,7 @@ const allIssues = () => screen.getByRole("link", { name: "All issues" });
 const noProjectLocated = () => !!screen.getByRole("button", { name: "No project" }).closest("[data-located]");
 
 beforeEach(() => {
+  signInForTest();
   useSidebarTreeStore.setState({
     expanded: ["builtin:my_work"],
     viewsCollapsed: false,

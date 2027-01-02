@@ -10,6 +10,10 @@ import { ExecutionLogSection } from "./execution-log-section";
 import { IssueSidebarSectionsInOrder } from "./issue-sidebar-loading";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
+vi.mock("@multica/core/plugins", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/plugins")>()),
+  usePluginInstallationsEnabled: () => true,
+}));
 
 const shown = (id: IssueSidebarSection) =>
   !document.querySelector(`[data-issue-sidebar-section="${id}"]`)!.classList.contains("invisible");

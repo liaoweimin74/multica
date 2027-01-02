@@ -28,6 +28,7 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@multica/core/plugins", () => ({
   pluginInstallationsOptions: () => ({ queryKey: ["plugins"] }),
   pluginSurfaceLaunchOptions: () => ({ queryKey: ["surface"] }),
+  usePluginInstallationsEnabled: () => true,
 }));
 const settingsPush = vi.hoisted(() => vi.fn());
 vi.mock("../navigation", () => ({ useNavigation: () => ({ push: settingsPush }) }));
